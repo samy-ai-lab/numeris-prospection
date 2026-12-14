@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="auth card">
+  <h1>Connexion</h1>
+  {% if error %}<div class="alert err">{{ error }}</div>{% endif %}
+  <form method="post" action="/login">
+    <label>Email</label><input name="email" type="email" required autofocus>
+    <label>Mot de passe</label><input name="password" type="password" required>
+    <p><button class="big" style="width:100%">Se connecter</button></p>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,7 @@
+.venv
+data
+*.db
+*.db-*
+worker/.env
+worker/nuit.log
+tests

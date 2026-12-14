@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Ajouter une entreprise</h1>
+<form class="card" method="post" action="/leads/new" style="max-width:640px">
+  <label>Nom *</label><input name="name" required>
+  <div class="row">
+    <div><label>SIREN</label><input name="siren" pattern="[0-9]{9}" placeholder="9 chiffres"></div>
+    <div><label>Ville</label><input name="city"></div>
+  </div>
+  <div class="row">
+    <div><label>Standard</label><input name="phone"></div>
+    <div><label>Site web</label><input name="website"></div>
+  </div>
+  <label>Source (obligatoire, RGPD) *</label><input name="source" value="Saisie manuelle" required>
+  <label style="color:var(--texte)"><input type="checkbox" name="is_former_client" value="1" style="width:auto"> Ancien client (sert à l'apprentissage)</label>
+  <p><button>Enregistrer</button></p>
+</form>
+{% endblock %}

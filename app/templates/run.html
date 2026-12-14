@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Exécution du {{ r.started_at|dt }} (UTC)</h1>
+<p>Pipeline : <b>{{ r.pname or 'supprimé' }}</b> · statut {{ r.status }} · {{ r.created }} nouvelles entreprises, {{ r.updated }} mises à jour.</p>
+<div class="card">
+  <h2>Journal</h2>
+  <table>
+    <tr><th>Nœud</th><th>Niveau</th><th>Message</th></tr>
+    {% for l in log %}
+    <tr><td class="muted">{{ l.node if l is mapping else '' }}</td><td>{{ l.level if l is mapping else '' }}</td><td>{{ l.msg if l is mapping else l }}</td></tr>
+    {% else %}<tr><td colspan="3" class="empty">Journal vide.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}
