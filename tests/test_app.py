@@ -170,7 +170,7 @@ def test_12_all_pages_render(client):
 
 
 def test_13_setup_code_required_on_empty_db(tmp_path, monkeypatch):
-    import app.main as m
+    import app.web as m
     from app import db as dbm
     empty = dbm.connect(tmp_path / "vide.db")
     dbm.init(empty)
@@ -182,3 +182,17 @@ def test_13_setup_code_required_on_empty_db(tmp_path, monkeypatch):
     assert r.status_code == 403
     r = c.post("/setup", data={"name": "X", "email": "x@x.fr", "password": "motdepasse-123", "code": "secret-install"})
     assert r.status_code == 200 and "Ma journée" in r.text
+
+
+def test_14_diagnostic_page_when_database_fails(monkeypatch):
+    """Démarrage impossible : page en français, sans mot de passe."""
+    import importlib, subprocess, sys, os
+    code = (
+        "import os; os.environ['VERCEL']='1'; os.environ['DATABASE_URL']='postgresql://postgres.abc:S3cret@127.0.0.1:1/postgres';"
+        "from fastapi.testclient import TestClient; from app.main import app;"
+        "r=TestClient(app).get('/leads'); print(r.status_code); print(r.text)"
+    )
+    env = {k: v for k, v in os.environ.items() if k not in ("NUMERIS_DATABASE_URL", "NUMERIS_TEST_PG")}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert out.stdout.startswith("503"), out.stderr[-500:]
+    assert "ne peut pas démarrer" in out.stdout and "S3cret" not in out.stdout
