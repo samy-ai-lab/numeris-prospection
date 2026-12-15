@@ -1,56 +1,142 @@
 {% extends "base.html" %}
-{% from "_macros.html" import stage, score %}
+{% from "_macros.html" import stage, score, avatar, empty, head %}
+{% block title %}Ma journée · Numeris Prospection{% endblock %}
 {% block content %}
-<h1>Bonjour {{ user.name.split(' ')[0] }}</h1>
-<div class="grid g4" style="margin-bottom:16px">
-  <div class="card stat"><b>{{ counts.get('a_valider', 0) }}</b><span>à valider (trouvées par l'IA)</span></div>
-  <div class="card stat"><b>{{ counts.get('a_appeler', 0) }}</b><span>à appeler</span></div>
-  <div class="card stat"><b>{{ counts.get('rappel', 0) }}</b><span>rappels programmés</span></div>
-  <div class="card stat"><b>{{ counts.get('gagne', 0) }}</b><span>missions signées</span></div>
-</div>
-<div class="grid g2">
-  <div class="card">
-    <h2>Mes appels du jour</h2>
-    {% if mine %}
-    <table>
-      <tr><th>Entreprise</th><th>Score</th><th>Étape</th><th></th></tr>
-      {% for c in mine %}
-      <tr>
-        <td><a href="/leads/{{ c.id }}">{{ c.name }}</a><br><span class="muted">{{ c.city or '' }}{% if c.next_action_at %} · rappel {{ c.next_action_at|dt }}{% endif %}</span></td>
-        <td>{{ score(c.score) }}</td><td>{{ stage(c.stage) }}</td>
-        <td><a class="btn dev" href="/leads/{{ c.id }}#appel">Appeler</a></td>
-      </tr>
-      {% endfor %}
-    </table>
-    {% else %}<div class="empty">Rien à appeler aujourd'hui. Validez des fiches dans le <a href="/leads?stage=a_valider">cahier commun</a>.</div>{% endif %}
+<div class="hello">
+  <div>
+    <div class="date">{{ long_date() }}</div>
+    <h1>{{ greeting() }} {{ user.name.split(' ')[0] }}</h1>
   </div>
-  <div class="grid">
+  <a class="btn light" href="/leads/new">{{ icon('plus') }} Ajouter une entreprise</a>
+</div>
+
+{% set first = mine[0] if mine else none %}
+{% if first %}
+<section class="hero">
+  <div>
+    <div class="eyebrow">Ton prochain appel</div>
+    <h2>{{ first.name }}</h2>
+    <p>{% if first.next_action_at %}Rappel prévu {{ first.next_action_at|dt }}{% else %}{{ first.naf_label or 'Entreprise' }}{% if first.city %} à {{ first.city|title }}{% endif %}{% endif %}
+      {% if mine|length > 1 %} · encore {{ mine|length - 1 }} après{% endif %}</p>
+  </div>
+  <a class="btn dev big" href="/leads/{{ first.id }}#appel">{{ icon('phone') }} Ouvrir la fiche d'appel</a>
+</section>
+{% elif transmitted %}
+<section class="hero">
+  <div>
+    <div class="eyebrow">Pour toi</div>
+    <h2>{{ transmitted|length }} entreprise{{ 's' if transmitted|length > 1 }} intéressée{{ 's' if transmitted|length > 1 }} t'attend{{ 'ent' if transmitted|length > 1 }}</h2>
+    <p>Les démarcheurs te les ont transmises. Prends contact pour préparer la mission.</p>
+  </div>
+  <a class="btn big" href="/leads/{{ transmitted[0].id }}">Voir la première {{ icon('arrow-right') }}</a>
+</section>
+{% elif counts.get('a_valider', 0) %}
+<section class="hero calm">
+  <div>
+    <div class="eyebrow">Recherche de nuit</div>
+    <h2>{{ counts.a_valider }} entreprise{{ 's' if counts.a_valider > 1 }} à valider</h2>
+    <p>Trouvées par l'IA. Garde les bonnes pour qu'elles passent dans les appels à faire.</p>
+  </div>
+  <a class="btn big" href="/leads?stage=a_valider">{{ icon('check') }} Les passer en revue</a>
+</section>
+{% else %}
+<section class="hero calm">
+  <div>
+    <div class="eyebrow">Tout est à jour</div>
+    <h2>Aucun appel en attente</h2>
+    <p>La recherche de nuit proposera de nouvelles entreprises demain matin.</p>
+  </div>
+  <a class="btn big" href="/leads">{{ icon('book') }} Ouvrir le cahier commun</a>
+</section>
+{% endif %}
+
+<div class="stats">
+  <a class="stat s-valider" href="/leads?stage=a_valider"><span class="ic-wrap">{{ icon('inbox') }}</span><div><b>{{ counts.get('a_valider', 0) }}</b><span>à valider</span></div></a>
+  <a class="stat s-appeler" href="/leads?stage=a_appeler"><span class="ic-wrap">{{ icon('phone') }}</span><div><b>{{ counts.get('a_appeler', 0) }}</b><span>à appeler</span></div></a>
+  <a class="stat s-rappel" href="/leads?stage=rappel"><span class="ic-wrap">{{ icon('clock') }}</span><div><b>{{ counts.get('rappel', 0) }}</b><span>rappels prévus</span></div></a>
+  <a class="stat s-gagne" href="/leads?stage=gagne"><span class="ic-wrap">{{ icon('award') }}</span><div><b>{{ counts.get('gagne', 0) }}</b><span>missions signées</span></div></a>
+</div>
+
+<div class="grid split">
+  <div class="stack">
     {% if transmitted %}
-    <div class="card">
-      <h2>Transmis à moi (chargé de contrat)</h2>
-      <table>
+    <section class="card">
+      <div class="card-head">{{ head('send', 'Transmis à moi', 'Entreprises intéressées à recontacter', 'vert') }}</div>
+      <ul class="calls">
         {% for c in transmitted %}
-        <tr><td><a href="/leads/{{ c.id }}">{{ c.name }}</a></td><td class="muted">{{ c.updated_at|dt }}</td></tr>
-        {% endfor %}
-      </table>
-    </div>
-    {% endif %}
-    <div class="card">
-      <h2>Cette semaine</h2>
-      <p><b>{{ week.n or 0 }}</b> appels{% if week.d %}, durée moyenne {{ (week.d / 60)|round(1) }} min{% endif %}.</p>
-      {% if last_run %}<p class="muted">Dernière recherche automatique : {{ last_run.finished_at|dt }} UTC, {{ last_run.created }} nouvelles, {{ last_run.updated }} mises à jour. <a href="/runs/{{ last_run.id }}">Journal</a></p>
-      {% else %}<p class="muted">Le PC de nuit n'a encore rien envoyé.</p>{% endif %}
-    </div>
-    <div class="card">
-      <h2>Activité récente</h2>
-      {% if recent %}
-      <ul class="timeline">
-        {% for i in recent %}
-        <li class="{{ i.kind }}"><b>{{ i.author or 'IA' }}</b> · <a href="/leads/{{ i.company_id }}">{{ i.company }}</a> · {{ RESULT_LABELS.get(i.result, i.kind) }}<br><span class="muted">{{ i.created_at|dt }}</span></li>
+        <li>
+          <div class="who"><a href="/leads/{{ c.id }}">{{ c.name }}</a><div class="muted">transmise {{ c.updated_at|dt }}</div></div>
+          <a class="btn light sm" href="/leads/{{ c.id }}">Ouvrir</a>
+        </li>
         {% endfor %}
       </ul>
-      {% else %}<div class="empty">Aucune activité pour l'instant.</div>{% endif %}
-    </div>
+    </section>
+    {% endif %}
+
+    <section class="card">
+      <div class="card-head">{{ head('phone', 'Mes appels du jour', 'Rappels arrivés à échéance, puis les meilleures notes', 'dev') }}</div>
+      {% if mine %}
+      <ul class="calls">
+        {% for c in mine %}
+        <li>
+          {{ score(c.score) }}
+          <div class="who">
+            <a href="/leads/{{ c.id }}">{{ c.name }}</a>
+            <div class="muted">
+              {% if c.next_action_at %}<span class="late">{{ icon('clock', 14) }} rappel {{ c.next_action_at|dt }}</span>
+              {% else %}<span>{{ c.naf_label or 'Secteur inconnu' }}</span>{% if c.city %}<span>· {{ c.city|title }}</span>{% endif %}{% endif %}
+            </div>
+          </div>
+          <a class="btn dev sm" href="/leads/{{ c.id }}#appel" aria-label="Appeler {{ c.name }}">{{ icon('phone', 16) }}<span class="hide-m">Appeler</span></a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {{ empty('check', 'Rien à appeler pour toi aujourd\'hui',
+         'Les entreprises validées dans le cahier commun arrivent ici. Tu peux aussi en ajouter une à la main.',
+         '<a class="btn soft" href="/leads?stage=a_valider">Valider des entreprises</a>') }}
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head">{{ head('trend', 'Les 7 derniers jours') }}</div>
+      <div class="week">
+        <div><b>{{ week.n or 0 }}</b><span>appels passés</span></div>
+        <div><b>{% if week.d %}{{ (week.d / 60)|round(1)|replace('.', ',') }} min{% else %}-{% endif %}</b><span>durée moyenne</span></div>
+      </div>
+      <div class="mt" style="border-top:1px solid var(--bord);padding-top:14px">
+        {% if last_run %}
+        <a class="toolbar" href="/runs/{{ last_run.id }}" style="color:inherit">
+          <span class="ok-dot {{ '' if last_run.status == 'ok' else 'err' }}"></span>
+          <span class="spacer" style="font-size:14px"><b>Recherche de nuit</b> {{ last_run.finished_at|dt }}<br>
+            <span class="muted">{{ last_run.created }} nouvelle{{ 's' if last_run.created != 1 }} entreprise{{ 's' if last_run.created != 1 }}, {{ last_run.updated }} mise{{ 's' if last_run.updated != 1 }} à jour</span></span>
+          {{ icon('chevron', 18, 'chev') }}
+        </a>
+        {% else %}<p class="muted m0">{{ icon('moon', 14) }} Le PC de nuit n'a encore rien envoyé.</p>{% endif %}
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">{{ head('users', 'Ce que fait l\'équipe') }}</div>
+      {% if recent %}
+      <ul class="feed">
+        {% for i in recent %}
+        <li>
+          {{ avatar(i.author, 'sm') }}
+          <div class="txt">
+            <b>{{ (i.author or 'IA').split(' ')[0] }}</b>
+            {% if i.kind == 'appel' %}a appelé{% elif i.kind == 'transmission' %}a transmis{% else %}a noté{% endif %}
+            <a href="/leads/{{ i.company_id }}">{{ i.company }}</a>
+            {% if i.result %}<span class="pill plain {{ {'interesse':'interesse','rappeler':'rappel','oppose':'oppose','pas_interesse':'perdu'}.get(i.result, 'a_valider') }}" style="margin-left:2px">{{ RESULT_LABELS.get(i.result) }}</span>{% endif %}
+            <span class="muted">{{ i.created_at|dt }}</span>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}{{ empty('users', 'Pas encore d\'activité', 'Les appels et transmissions de l\'équipe apparaîtront ici.') }}{% endif %}
+    </section>
   </div>
 </div>
 {% endblock %}

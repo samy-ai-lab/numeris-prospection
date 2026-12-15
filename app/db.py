@@ -19,7 +19,7 @@ DB_PATH = Path(os.environ.get("NUMERIS_DB", Path(__file__).resolve().parent.pare
 def database_url() -> str | None:
     """URL PostgreSQL si elle existe (Neon via Vercel fournit DATABASE_URL)."""
     for k in ("NUMERIS_DATABASE_URL", "DATABASE_URL", "POSTGRES_URL"):
-        v = os.environ.get(k)
+        v = (os.environ.get(k) or "").strip()  # un copier-coller ajoute souvent un retour à la ligne
         if v and v.startswith(("postgres://", "postgresql://")):
             return v
     return None

@@ -1,71 +1,99 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty, head, avatar %}
+{% block title %}Paramètres · Numeris Prospection{% endblock %}
 {% block content %}
-<h1>Paramètres</h1>
-{% if request.query_params.get('imported') %}<div class="alert ok">{{ request.query_params.get('imported') }} lignes importées.</div>{% endif %}
-<div class="grid g2">
-  <div class="card">
-    <h2>Membres</h2>
-    <table><tr><th>Nom</th><th>Rôle</th><th></th></tr>
-      {% for u in users %}
-      <tr><td>{{ u.name }}<br><span class="muted">{{ u.email }}</span></td><td>{{ ROLES[u.role] }}</td>
-        <td>{% if u.id != user.id %}<form method="post" action="/settings/users/{{ u.id }}/toggle"><button class="light">{{ 'Désactiver' if u.active else 'Réactiver' }}</button></form>{% endif %}</td></tr>
-      {% endfor %}
-    </table>
-    <h3>Ajouter un membre</h3>
-    <form method="post" action="/settings/users">
-      <div class="row"><div><input name="name" placeholder="Nom" required></div><div><input name="email" type="email" placeholder="Email" required></div></div>
-      <div class="row" style="margin-top:8px">
-        <div><select name="role">{% for k, l in ROLES.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
-        <div><input name="password" type="password" minlength="10" placeholder="Mot de passe provisoire (10+)" required></div>
-        <div class="shrink"><button>Ajouter</button></div>
-      </div>
-    </form>
+<div class="page-head"><div>
+  <h1>Paramètres</h1>
+  <p class="lead-text">Réservé au bureau : membres, imports, RGPD et lien avec le PC de nuit.</p>
+</div></div>
+{% if request.query_params.get('imported') %}<div class="alert ok">{{ icon('check') }}<div>{{ request.query_params.get('imported') }} lignes importées.</div></div>{% endif %}
+
+<div class="grid g2" style="align-items:start">
+  <div class="stack">
+    <section class="card">
+      <div class="card-head">{{ head('users', 'Membres', users|length ~ ' compte' ~ ('s' if users|length > 1)) }}</div>
+      <div class="table-wrap"><table>
+        <tbody>
+        {% for u in users %}
+        <tr style="{{ 'opacity:.55' if not u.active }}">
+          <td><div class="cell-main">{{ avatar(u.name) }}<div><b>{{ u.name }}</b><span class="muted">{{ u.email }}</span></div></div></td>
+          <td class="muted">{{ ROLES[u.role] }}{% if not u.active %} · désactivé{% endif %}</td>
+          <td class="t-right">{% if u.id != user.id %}<form method="post" action="/settings/users/{{ u.id }}/toggle"><button class="sm {{ 'ghost' if u.active else 'soft' }}">{{ 'Désactiver' if u.active else 'Réactiver' }}</button></form>{% else %}<span class="muted">toi</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      <details class="fold"><summary>{{ icon('plus', 16) }} Ajouter un membre</summary>
+        <form method="post" action="/settings/users">
+          <div class="row"><div><label for="u-name">Nom</label><input id="u-name" name="name" required></div>
+            <div><label for="u-mail">Email</label><input id="u-mail" name="email" type="email" required></div></div>
+          <div class="row">
+            <div><label for="u-role">Rôle</label><select id="u-role" name="role">{% for k, l in ROLES.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+            <div><label for="u-pass">Mot de passe provisoire <span class="hint">10 caractères minimum</span></label><input id="u-pass" name="password" type="password" minlength="10" autocomplete="new-password" required></div>
+          </div>
+          <div class="form-actions"><button>Ajouter le membre</button></div>
+        </form>
+      </details>
+    </section>
+
+    <section class="card" id="partenaires">
+      <div class="card-head">{{ head('building', 'Partenaires', 'Agences d\'intérim, ESN, plateformes : suivis à la main') }}</div>
+      {% if partners %}
+      <ul class="calls">{% for p in partners %}<li><div class="who"><b>{{ p.name }}</b> <span class="pill plain a_valider">{{ {'interim': 'Intérim', 'esn': 'ESN', 'plateforme': 'Plateforme'}.get(p.kind, p.kind) }}</span>
+        <div class="muted">{{ p.contact or '' }}{% if p.contact and p.note %} · {% endif %}{{ p.note or '' }}</div></div></li>{% endfor %}</ul>
+      {% else %}<p class="muted m0">Aucun partenaire pour l'instant.</p>{% endif %}
+      <details class="fold"><summary>{{ icon('plus', 16) }} Ajouter un partenaire</summary>
+        <form method="post" action="/settings/partners">
+          <div class="row"><div><label for="p-name">Nom</label><input id="p-name" name="name" required></div>
+            <div><label for="p-kind">Type</label><select id="p-kind" name="kind"><option value="interim">Agence d'intérim</option><option value="esn">ESN</option><option value="plateforme">Plateforme freelance</option></select></div></div>
+          <div class="row"><div><label for="p-contact">Contact</label><input id="p-contact" name="contact"></div><div><label for="p-note">Note</label><input id="p-note" name="note"></div></div>
+          <div class="form-actions"><button>Ajouter</button></div>
+        </form>
+      </details>
+    </section>
+
+    <section class="card">
+      <div class="card-head">{{ head('key', 'Clé du PC de nuit', 'Permet au PC d\'envoyer ses résultats à l\'appli') }}</div>
+      <p class="muted">À recopier dans le fichier <code>worker/.env</code> du PC, ligne <code>NUMERIS_WORKER_KEY=</code>. Ne la partage pas.</p>
+      <details class="fold"><summary>{{ icon('chevron', 16, 'chev') }} Afficher la clé</summary><pre class="mt-s">{{ worker_key }}</pre></details>
+    </section>
   </div>
 
-  <div class="card">
-    <h2>Importer un fichier (CSV)</h2>
-    <p class="muted">Colonnes reconnues : nom, siren, site, telephone, ville, naf, tranche, contact, fonction, email, source. Séparateur virgule ou point-virgule. Exportez votre tableur en CSV UTF-8.</p>
-    <form method="post" action="/settings/import" enctype="multipart/form-data">
-      <input type="file" name="file" accept=".csv,text/csv" required>
-      <label>Ce fichier contient</label>
-      <select name="kind"><option value="prospects">Des prospects (arrivent « À valider »)</option><option value="clients">Nos anciens clients (servent à l'apprentissage)</option></select>
-      <p><button>Importer</button></p>
-    </form>
-  </div>
+  <div class="stack">
+    <section class="card">
+      <div class="card-head">{{ head('upload', 'Importer un fichier', 'Un tableur exporté en CSV (UTF-8)') }}</div>
+      <form method="post" action="/settings/import" enctype="multipart/form-data">
+        <label for="i-kind" style="margin-top:0">Ce fichier contient</label>
+        <select id="i-kind" name="kind"><option value="prospects">Des prospects : ils arrivent « À valider »</option><option value="clients">Nos anciens clients : ils servent à l'apprentissage</option></select>
+        <label for="i-file">Fichier</label><input id="i-file" type="file" name="file" accept=".csv,text/csv" required>
+        <p class="muted mt-s">Colonnes reconnues : nom, siren, site, telephone, ville, naf, tranche, contact, fonction, email, source. Séparateur virgule ou point-virgule.</p>
+        <div class="form-actions"><button>{{ icon('upload', 16) }} Importer</button></div>
+      </form>
+    </section>
 
-  <div class="card">
-    <h2>Liste d'opposition (RGPD)</h2>
-    <p class="muted">Ces entreprises et numéros ne seront plus jamais proposés, ni par l'IA ni par un import.</p>
-    <form method="post" action="/settings/opposition" class="row">
-      <div><input name="siren" placeholder="SIREN"></div><div><input name="phone" placeholder="Téléphone"></div>
-      <div><input name="reason" placeholder="Motif"></div><div class="shrink"><button class="danger">Ajouter</button></div>
-    </form>
-    <table style="margin-top:10px"><tr><th>SIREN</th><th>Téléphone</th><th>Motif</th><th>Date</th></tr>
-      {% for o in opp %}<tr><td>{{ o.siren or '' }}</td><td>{{ o.phone or '' }}</td><td>{{ o.reason or '' }}</td><td class="muted">{{ o.created_at|dt }}</td></tr>
-      {% else %}<tr><td colspan="4" class="empty">Vide.</td></tr>{% endfor %}
-    </table>
-    <h3>Durée de conservation</h3>
-    <form method="post" action="/settings/retention" onsubmit="return confirm('Supprimer les contacts sans échange depuis 3 ans ?')">
-      <p class="muted">Supprime les contacts nominatifs des prospects sans échange depuis 3 ans (les clients sont gardés).</p>
-      <button class="light">Lancer la purge</button>
-    </form>
-  </div>
+    <section class="card">
+      <div class="card-head">{{ head('shield', 'Liste d\'opposition', 'Ces entreprises ne seront plus jamais proposées, ni par l\'IA ni par un import', 'rouge') }}</div>
+      {% if opp %}
+      <div class="table-wrap"><table><thead><tr><th>SIREN</th><th>Téléphone</th><th>Motif</th><th>Date</th></tr></thead><tbody>
+        {% for o in opp %}<tr><td class="num">{{ o.siren or '-' }}</td><td class="num">{{ o.phone or '-' }}</td><td>{{ o.reason or '' }}</td><td class="muted">{{ o.created_at|day }}</td></tr>{% endfor %}
+      </tbody></table></div>
+      {% else %}<p class="muted m0">Personne n'a demandé à ne plus être contacté.</p>{% endif %}
+      <details class="fold"><summary>{{ icon('plus', 16) }} Ajouter une opposition</summary>
+        <form method="post" action="/settings/opposition">
+          <div class="row"><div><label for="o-siren">SIREN</label><input id="o-siren" name="siren" inputmode="numeric"></div><div><label for="o-phone">Téléphone</label><input id="o-phone" name="phone" type="tel"></div></div>
+          <label for="o-reason">Motif</label><input id="o-reason" name="reason" placeholder="Ex : demande par téléphone le 12/12">
+          <div class="form-actions"><button class="danger">{{ icon('ban', 16) }} Bloquer</button></div>
+        </form>
+      </details>
+    </section>
 
-  <div class="card" id="partenaires">
-    <h2>Partenaires (intérim, ESN, plateformes)</h2>
-    <p class="muted">Canal suivi à la main, comme proposé par Alyssa.</p>
-    <form method="post" action="/settings/partners">
-      <div class="row"><div><input name="name" placeholder="Nom" required></div>
-        <div><select name="kind"><option value="interim">Agence d'intérim</option><option value="esn">ESN</option><option value="plateforme">Plateforme freelance</option></select></div></div>
-      <div class="row" style="margin-top:8px"><div><input name="contact" placeholder="Contact"></div><div><input name="note" placeholder="Note"></div><div class="shrink"><button>Ajouter</button></div></div>
-    </form>
-    <table style="margin-top:10px">{% for p in partners %}<tr><td><b>{{ p.name }}</b> · {{ p.kind }}</td><td>{{ p.contact or '' }}</td><td class="muted">{{ p.note or '' }}</td></tr>{% endfor %}</table>
-  </div>
-
-  <div class="card">
-    <h2>Clé du PC de nuit</h2>
-    <p class="muted">À recopier dans le fichier <code>worker/.env</code> du PC (variable NUMERIS_WORKER_KEY). Ne la partagez pas.</p>
-    <details><summary>Afficher la clé</summary><pre>{{ worker_key }}</pre></details>
+    <section class="card">
+      <div class="card-head">{{ head('clock', 'Durée de conservation', 'RGPD : 3 ans après le dernier échange') }}</div>
+      <p class="muted">Supprime les contacts nominatifs des prospects sans échange depuis 3 ans. Les clients sont gardés.</p>
+      <form method="post" action="/settings/retention" onsubmit="return confirm('Supprimer les contacts sans échange depuis 3 ans ?')">
+        <button class="light">{{ icon('trash', 16) }} Lancer le nettoyage</button>
+      </form>
+    </section>
   </div>
 </div>
 {% endblock %}

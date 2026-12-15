@@ -1,44 +1,89 @@
 {% extends "base.html" %}
-{% from "_macros.html" import stage as st, score %}
+{% from "_macros.html" import stage as st, score, avatar, empty %}
+{% block title %}Cahier commun · Numeris Prospection{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <h1 style="margin:0;flex:1">Cahier commun</h1>
-  <a class="btn light" href="/leads/new">+ Ajouter une entreprise</a>
-</div>
-<form class="toolbar" method="get">
-  <input name="q" value="{{ q }}" placeholder="Nom, ville, NAF, SIREN">
-  <select name="stage">
-    <option value="">Toutes les étapes</option>
-    {% for k, l in STAGES %}<option value="{{ k }}" {{ 'selected' if k == stage }}>{{ l }}</option>{% endfor %}
-  </select>
-  <select name="owner"><option value="">Tout le monde</option><option value="moi" {{ 'selected' if owner == 'moi' }}>Mes fiches</option></select>
-  <button class="light">Filtrer</button>
-</form>
-<form method="post" action="/leads/bulk" class="card">
-  <div class="toolbar">
-    <span class="muted">Pour la sélection :</span>
-    <button name="action" value="valider" class="ok">Valider (passer en « À appeler »)</button>
-    <button name="action" value="ecarter" class="light">Écarter</button>
-    <select name="owner_id"><option value="">Choisir un démarcheur</option>{% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select>
-    <button name="action" value="assigner" class="light">Attribuer</button>
+<div class="page-head">
+  <div>
+    <h1>Cahier commun</h1>
+    <p class="lead-text">Toutes les entreprises suivies par l'équipe, des fiches trouvées la nuit jusqu'aux missions signées.</p>
   </div>
-  {% if rows %}
-  <table>
-    <tr><th><input type="checkbox" onclick="document.querySelectorAll('input[name=ids]').forEach(c=>c.checked=this.checked)" style="width:auto"></th>
-      <th>Entreprise</th><th>Score</th><th>Étape</th><th>Secteur</th><th>Taille</th><th>Attribuée à</th><th>Source</th></tr>
-    {% for c in rows %}
-    <tr>
-      <td><input type="checkbox" name="ids" value="{{ c.id }}" style="width:auto"></td>
-      <td><a href="/leads/{{ c.id }}"><b>{{ c.name }}</b></a><br><span class="muted">{{ c.city or '' }}{% if c.is_former_client %} · ancien client{% endif %}</span></td>
-      <td>{{ score(c.score) }}</td>
-      <td>{{ st(c.stage) }}</td>
-      <td class="muted">{{ c.naf or '' }}</td>
-      <td class="muted">{{ c.tranche_effectif or '' }}</td>
-      <td>{{ c.owner_name or '' }}</td>
-      <td class="muted">{{ c.source }}</td>
-    </tr>
-    {% endfor %}
-  </table>
-  {% else %}<div class="empty">Aucune entreprise. Lancez une recherche automatique ou importez un fichier (Paramètres).</div>{% endif %}
-</form>
+  <a class="btn" href="/leads/new">{{ icon('plus') }} Ajouter une entreprise</a>
+</div>
+
+{% set qs = ('&q=' ~ q|urlencode if q else '') ~ ('&owner=' ~ owner if owner else '') %}
+<nav class="tabs" aria-label="Étapes">
+  <a href="/leads?{{ qs[1:] }}" class="{{ 'on' if not stage }}">Toutes <span class="n">{{ total }}</span></a>
+  {% for k, l in STAGES %}
+  <a href="/leads?stage={{ k }}{{ qs }}" class="{{ 'on' if k == stage }}">{{ l }} <span class="n">{{ counts.get(k, 0) }}</span></a>
+  {% endfor %}
+</nav>
+
+{% if stage == 'a_valider' and rows %}
+<div class="alert info">{{ icon('info') }}<div>Ces entreprises ont été trouvées par la recherche de nuit. Coche celles qui valent un appel puis clique sur <b>Garder</b> : elles passeront « À appeler ». <b>Écarter</b> les retire sans les bloquer.</div></div>
+{% endif %}
+
+<div class="card flush">
+  <form class="filters" method="get">
+    {% if stage %}<input type="hidden" name="stage" value="{{ stage }}">{% endif %}
+    <label class="search m0"><span class="sr-only">Rechercher</span>{{ icon('search') }}<input name="q" value="{{ q }}" placeholder="Nom, ville, secteur ou SIREN"></label>
+    <select name="owner" aria-label="Fiches affichées" onchange="this.form.submit()">
+      <option value="">Toute l'équipe</option><option value="moi" {{ 'selected' if owner == 'moi' }}>Mes fiches</option>
+    </select>
+    <button class="light">Rechercher</button>
+  </form>
+
+  <form method="post" action="/leads/bulk" id="bulk-form">
+    <div class="bulk" id="bulk" role="region" aria-label="Actions sur la sélection">
+      <span class="n" id="bulk-n">0 sélectionnée</span>
+      <button name="action" value="valider" class="sm ok">{{ icon('check', 16) }} Garder</button>
+      <button name="action" value="ecarter" class="sm light">{{ icon('x', 16) }} Écarter</button>
+      <span class="spacer"></span>
+      <select name="owner_id" aria-label="Démarcheur"><option value="">Attribuer à…</option>{% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select>
+      <button name="action" value="assigner" class="sm soft">Attribuer</button>
+    </div>
+    {% if rows %}
+    <div class="table-wrap">
+    <table class="leads">
+      <thead><tr>
+        <th class="sel"><input type="checkbox" id="all" aria-label="Tout sélectionner"></th>
+        <th>Entreprise</th><th>Note</th><th class="hide-m">Étape</th><th class="hide-m">Secteur</th><th class="hide-m">Taille</th><th class="hide-m">Suivie par</th>
+      </tr></thead>
+      <tbody>
+      {% for c in rows %}
+      <tr>
+        <td class="sel"><input type="checkbox" name="ids" value="{{ c.id }}" aria-label="Sélectionner {{ c.name }}"></td>
+        <td><div class="cell-main"><div><a href="/leads/{{ c.id }}">{{ c.name }}</a>
+          <span class="muted">{{ (c.city or '')|title }}{% if c.is_former_client %}{{ ' · ' if c.city }}ancien client{% endif %}{% if c.next_action_at and c.stage == 'rappel' %}{{ ' · ' if c.city or c.is_former_client }}rappel {{ c.next_action_at|dt }}{% endif %}</span><span class="show-m mt-s">{{ st(c.stage) }}</span></div></div></td>
+        <td>{{ score(c.score) }}</td>
+        <td class="hide-m">{{ st(c.stage) }}</td>
+        <td class="hide-m"><span title="{{ c.naf or '' }}">{{ c.naf_label or c.naf or '-' }}</span></td>
+        <td class="hide-m muted">{{ c.tranche_effectif|tranche or '-' }}</td>
+        <td class="hide-m">{% if c.owner_name %}<span class="toolbar" style="gap:8px">{{ avatar(c.owner_name, 'sm') }}{{ c.owner_name.split(' ')[0] }}</span>{% else %}<span class="muted">Personne</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% elif q or stage or owner %}
+      {{ empty('search', 'Aucune entreprise ne correspond', 'Essaie un autre mot ou une autre étape.', '<a class="btn light" href="/leads">Tout afficher</a>') }}
+    {% else %}
+      {{ empty('book', 'Le cahier est encore vide', 'Les entreprises trouvées la nuit arriveront ici. Tu peux aussi en ajouter une ou importer un fichier.', '<a class="btn" href="/leads/new">Ajouter une entreprise</a>') }}
+    {% endif %}
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const boxes = () => [...document.querySelectorAll('input[name=ids]')];
+  const bar = document.getElementById('bulk'), n = document.getElementById('bulk-n'), all = document.getElementById('all');
+  function update() {
+    const k = boxes().filter(b => b.checked).length;
+    bar.classList.toggle('on', k > 0);
+    n.textContent = k + (k > 1 ? ' sélectionnées' : ' sélectionnée');
+  }
+  document.addEventListener('change', e => { if (e.target.name === 'ids') update(); });
+  if (all) all.addEventListener('change', () => { boxes().forEach(b => b.checked = all.checked); update(); });
+})();
+</script>
 {% endblock %}

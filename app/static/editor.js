@@ -99,7 +99,7 @@
   zoomBar.className = "ed-zoom";
   zoomBar.innerHTML = '<button type="button" class="light" data-z="in" title="Zoomer">+</button>'
     + '<button type="button" class="light" data-z="out" title="Dézoomer">−</button>'
-    + '<button type="button" class="light" data-z="fit" title="Voir tout le pipeline">Tout voir</button>';
+    + '<button type="button" class="light" data-z="fit" title="Voir toute la recette">Tout voir</button>';
   el.appendChild(zoomBar);
   zoomBar.addEventListener("mousedown", (e) => e.stopPropagation());
   zoomBar.addEventListener("click", (e) => {
@@ -197,10 +197,10 @@
     const node = nodeData(id);
     if (!node) return;
     const def = BY_TYPE[node.name];
-    if (!def) { panel.innerHTML = `<div class="alert err">Type de nœud inconnu : ${esc(node.name)}</div>`; return; }
+    if (!def) { panel.innerHTML = `<div class="alert err">Type de bloc inconnu : ${esc(node.name)}</div>`; return; }
     const params = { ...defaults(node.name), ...((node.data && node.data.params) || {}) };
     panel.innerHTML = `<h2>${esc(def.label)}</h2><div class="help">${esc(def.help)}</div><div id="ed-form"></div>`
-      + (READONLY ? "" : `<p><button type="button" class="danger" id="ed-del">Supprimer ce nœud</button></p>`);
+      + (READONLY ? "" : `<p><button type="button" class="danger" id="ed-del">Supprimer ce bloc</button></p>`);
     const form = panel.querySelector("#ed-form");
     for (const p of def.params) {
       const wrap = document.createElement("div");
@@ -236,7 +236,7 @@
   }
 
   editor.on("nodeSelected", (id) => selectNode(id));
-  editor.on("nodeRemoved", () => { currentId = null; panel.innerHTML = '<div class="muted">Sélectionnez un nœud pour régler ses paramètres.</div>'; });
+  editor.on("nodeRemoved", () => { currentId = null; panel.innerHTML = '<div class="muted">Clique sur un bloc du schéma pour voir et régler ce qu’il fait.</div>'; });
 
   // ------------------------------------------------------------ enregistrer et tester
   const msg = document.getElementById("ed-msg");
@@ -259,7 +259,7 @@
   if (saveBtn) saveBtn.addEventListener("click", async () => {
     try {
       const res = await post(`/pipelines/${PID}/save`);
-      if (res.ok) show("ok", "Enregistré." + (document.getElementById("ed-active").checked ? " Le PC l'exécutera cette nuit." : " Brouillon (non actif)."));
+      if (res.ok) show("ok", "C'est enregistré." + (document.getElementById("ed-active").checked ? " Le PC l'exécutera cette nuit." : " Brouillon (non actif)."));
       else show("err", "Enregistré comme brouillon, à corriger avant de l'activer :<br>" + res.errors.map(esc).join("<br>"));
     } catch (e) { show("err", esc(e.message)); }
   });
@@ -267,7 +267,7 @@
   const results = document.getElementById("ed-results");
   const previewBtn = document.getElementById("ed-preview");
   if (previewBtn) previewBtn.addEventListener("click", async () => {
-    show("", "Test en cours (10 entreprises maximum par source, rien n'est enregistré)…");
+    show("info", "Test en cours (10 entreprises maximum par source, rien n'est enregistré)…");
     try {
       const res = await post(`/pipelines/${PID}/preview`);
       if (!res.ok) { show("err", res.errors.map(esc).join("<br>")); return; }
@@ -278,7 +278,7 @@
       const nodeName = (id) => { const nd = editor.getNodeFromId(id); return nd && BY_TYPE[nd.name] ? BY_TYPE[nd.name].label : id; };
       const log = res.log.map((l) => `<tr><td class="muted">${esc(nodeName(l.node))}</td><td>${esc(l.level)}</td><td>${esc(l.msg)}</td></tr>`).join("");
       results.innerHTML = `<div class="toolbar"><h2 style="margin:0;flex:1">Résultat du test : ${res.items.length} entreprises</h2><button class="light" id="ed-close">Fermer</button></div>
-        <table><tr><th>Entreprise</th><th>Score</th><th>Détail</th></tr>${rows || '<tr><td colspan="3" class="empty">Aucune entreprise ne passe les filtres.</td></tr>'}</table>
+        <table><tr><th>Entreprise</th><th>Note</th><th>Pourquoi</th></tr>${rows || '<tr><td colspan="3" class="empty">Aucune entreprise ne passe les filtres.</td></tr>'}</table>
         <h3>Journal</h3><table>${log}</table>`;
       results.hidden = false;
       document.getElementById("ed-close").addEventListener("click", () => { results.hidden = true; });

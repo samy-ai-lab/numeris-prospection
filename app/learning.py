@@ -89,7 +89,7 @@ def call_stats(conn) -> list[dict]:
 
 def client_profiles(conn) -> list[dict]:
     rows = conn.execute(
-        "SELECT naf, tranche_effectif tranche, COUNT(*) n FROM companies"
+        "SELECT naf, MAX(naf_label) label, tranche_effectif tranche, COUNT(*) n FROM companies"
         " WHERE (is_former_client=1 OR stage='gagne') AND naf IS NOT NULL GROUP BY naf, tranche_effectif ORDER BY n DESC"
     ).fetchall()
     return [dict(r) for r in rows]

@@ -1,0 +1,2 @@
+{% macro stage(s) %}<span class="pill {{ s }}">{{ STAGE_LABELS.get(s, s) }}</span>{% endmacro %}
+{% macro score(v) %}{% if v is not none %}<span class="score {{ 'hi' if v >= 60 }}">{{ v }}</span>{% else %}<span class="muted">-</span>{% endif %}{% endmacro %}

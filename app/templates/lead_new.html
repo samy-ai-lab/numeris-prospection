@@ -1,18 +1,24 @@
 {% extends "base.html" %}
+{% block title %}Ajouter une entreprise · Numeris Prospection{% endblock %}
+{% block mainclass %}narrow{% endblock %}
 {% block content %}
-<h1>Ajouter une entreprise</h1>
-<form class="card" method="post" action="/leads/new" style="max-width:640px">
-  <label>Nom *</label><input name="name" required>
+<a class="back" href="/leads">{{ icon('arrow-left', 16) }} Cahier commun</a>
+<div class="page-head"><div>
+  <h1>Ajouter une entreprise</h1>
+  <p class="lead-text">Une entreprise repérée par toi (bouche-à-oreille, salon, réseau ISEP). Elle arrivera « À valider » dans le cahier commun.</p>
+</div></div>
+<form class="card" method="post" action="/leads/new">
+  <label for="n-name" style="margin-top:0">Nom de l'entreprise</label><input id="n-name" name="name" required autofocus>
   <div class="row">
-    <div><label>SIREN</label><input name="siren" pattern="[0-9]{9}" placeholder="9 chiffres"></div>
-    <div><label>Ville</label><input name="city"></div>
+    <div><label for="n-siren">SIREN <span class="hint">9 chiffres, optionnel</span></label><input id="n-siren" name="siren" pattern="[0-9]{9}" inputmode="numeric"></div>
+    <div><label for="n-city">Ville</label><input id="n-city" name="city"></div>
   </div>
   <div class="row">
-    <div><label>Standard</label><input name="phone"></div>
-    <div><label>Site web</label><input name="website"></div>
+    <div><label for="n-phone">Standard</label><input id="n-phone" name="phone" type="tel"></div>
+    <div><label for="n-web">Site web</label><input id="n-web" name="website" placeholder="www.exemple.fr"></div>
   </div>
-  <label>Source (obligatoire, RGPD) *</label><input name="source" value="Saisie manuelle" required>
-  <label style="color:var(--texte)"><input type="checkbox" name="is_former_client" value="1" style="width:auto"> Ancien client (sert à l'apprentissage)</label>
-  <p><button>Enregistrer</button></p>
+  <label for="n-src">D'où vient cette entreprise ? <span class="hint">Obligatoire pour le RGPD</span></label><input id="n-src" name="source" value="Saisie manuelle" required>
+  <label class="check mt"><input type="checkbox" name="is_former_client" value="1"> C'est un ancien client <span class="hint" style="margin:0">(l'IA s'en sert pour trouver des entreprises similaires)</span></label>
+  <div class="form-actions"><button>{{ icon('plus', 16) }} Ajouter au cahier</button><a class="btn ghost" href="/leads">Annuler</a></div>
 </form>
 {% endblock %}

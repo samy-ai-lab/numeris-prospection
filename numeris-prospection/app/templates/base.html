@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Numeris Prospection{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% if user %}
+<header class="top">
+  <a class="logo" href="/">NUMERIS · Prospection</a>
+  <nav>
+    <a href="/" class="{{ 'on' if path == '/' }}">Ma journée</a>
+    <a href="/leads" class="{{ 'on' if path.startswith('/leads') }}">Cahier commun</a>
+    <a href="/pipelines" class="{{ 'on' if path.startswith('/pipelines') or path.startswith('/runs') }}">Recherche automatique</a>
+    <a href="/learning" class="{{ 'on' if path.startswith('/learning') }}">Apprentissage</a>
+    {% if user.role == 'bureau' %}<a href="/settings" class="{{ 'on' if path.startswith('/settings') }}">Paramètres</a>{% endif %}
+  </nav>
+  <div class="me">{{ user.name }} ({{ ROLES[user.role] }})<a href="/logout">Se déconnecter</a></div>
+</header>
+{% endif %}
+<main class="{% block mainclass %}{% endblock %}">
+{% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

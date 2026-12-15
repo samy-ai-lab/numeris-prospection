@@ -1,2 +1,5 @@
 {% macro stage(s) %}<span class="pill {{ s }}">{{ STAGE_LABELS.get(s, s) }}</span>{% endmacro %}
-{% macro score(v) %}{% if v is not none %}<span class="score {{ 'hi' if v >= 60 }}">{{ v }}</span>{% else %}<span class="muted">-</span>{% endif %}{% endmacro %}
+{% macro score(v) %}{% if v is not none %}<span class="score {{ 'hi' if v >= 60 else ('mid' if v >= 40) }}" title="Note de pertinence sur 100">{{ v }}</span>{% else %}<span class="score" title="Pas encore notée">-</span>{% endif %}{% endmacro %}
+{% macro avatar(name, cls='') %}{% if name %}<span class="avatar {{ cls }}" style="--h:{{ name|hue }}" title="{{ name }}">{{ name|initials }}</span>{% else %}<span class="avatar ia {{ cls }}" title="IA">{{ icon('sparkles', 14) }}</span>{% endif %}{% endmacro %}
+{% macro empty(ic, title, text='', action='') %}<div class="empty"><div class="ic-big">{{ icon(ic, 24) }}</div><b>{{ title }}</b>{% if text %}<p>{{ text }}</p>{% endif %}{{ action|safe }}</div>{% endmacro %}
+{% macro head(ic, title, sub='', tone='') %}<div class="card-title"><span class="ic-wrap {{ tone }}">{{ icon(ic) }}</span><div><h2 class="m0">{{ title }}</h2>{% if sub %}<p class="muted m0">{{ sub }}</p>{% endif %}</div></div>{% endmacro %}

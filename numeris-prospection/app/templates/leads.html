@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import stage as st, score %}
+{% block content %}
+<div class="toolbar">
+  <h1 style="margin:0;flex:1">Cahier commun</h1>
+  <a class="btn light" href="/leads/new">+ Ajouter une entreprise</a>
+</div>
+<form class="toolbar" method="get">
+  <input name="q" value="{{ q }}" placeholder="Nom, ville, NAF, SIREN">
+  <select name="stage">
+    <option value="">Toutes les étapes</option>
+    {% for k, l in STAGES %}<option value="{{ k }}" {{ 'selected' if k == stage }}>{{ l }}</option>{% endfor %}
+  </select>
+  <select name="owner"><option value="">Tout le monde</option><option value="moi" {{ 'selected' if owner == 'moi' }}>Mes fiches</option></select>
+  <button class="light">Filtrer</button>
+</form>
+<form method="post" action="/leads/bulk" class="card">
+  <div class="toolbar">
+    <span class="muted">Pour la sélection :</span>
+    <button name="action" value="valider" class="ok">Valider (passer en « À appeler »)</button>
+    <button name="action" value="ecarter" class="light">Écarter</button>
+    <select name="owner_id"><option value="">Choisir un démarcheur</option>{% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select>
+    <button name="action" value="assigner" class="light">Attribuer</button>
+  </div>
+  {% if rows %}
+  <table>
+    <tr><th><input type="checkbox" onclick="document.querySelectorAll('input[name=ids]').forEach(c=>c.checked=this.checked)" style="width:auto"></th>
+      <th>Entreprise</th><th>Score</th><th>Étape</th><th>Secteur</th><th>Taille</th><th>Attribuée à</th><th>Source</th></tr>
+    {% for c in rows %}
+    <tr>
+      <td><input type="checkbox" name="ids" value="{{ c.id }}" style="width:auto"></td>
+      <td><a href="/leads/{{ c.id }}"><b>{{ c.name }}</b></a><br><span class="muted">{{ c.city or '' }}{% if c.is_former_client %} · ancien client{% endif %}</span></td>
+      <td>{{ score(c.score) }}</td>
+      <td>{{ st(c.stage) }}</td>
+      <td class="muted">{{ c.naf or '' }}</td>
+      <td class="muted">{{ c.tranche_effectif or '' }}</td>
+      <td>{{ c.owner_name or '' }}</td>
+      <td class="muted">{{ c.source }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<div class="empty">Aucune entreprise. Lancez une recherche automatique ou importez un fichier (Paramètres).</div>{% endif %}
+</form>
+{% endblock %}

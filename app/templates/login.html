@@ -1,12 +1,20 @@
 {% extends "base.html" %}
-{% block content %}
-<div class="auth card">
-  <h1>Connexion</h1>
-  {% if error %}<div class="alert err">{{ error }}</div>{% endif %}
-  <form method="post" action="/login">
-    <label>Email</label><input name="email" type="email" required autofocus>
-    <label>Mot de passe</label><input name="password" type="password" required>
-    <p><button class="big" style="width:100%">Se connecter</button></p>
-  </form>
+{% block title %}Connexion · Numeris Prospection{% endblock %}
+{% block bare %}
+<div class="auth-page">
+  {% include "_auth_art.html" %}
+  <main class="auth-form">
+    <div class="box">
+      <h1>Bon retour</h1>
+      <p class="muted" style="font-size:15px">Connecte-toi avec l'email que le bureau t'a donné.</p>
+      {% if error %}<div class="alert err" role="alert">{{ icon('info') }}<div>{{ error }}</div></div>{% endif %}
+      <form method="post" action="/login">
+        <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required autofocus>
+        <label for="password">Mot de passe</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button class="big block mt">Se connecter</button>
+      </form>
+      <p class="muted mt">Mot de passe oublié ? Demande au bureau de te recréer un accès.</p>
+    </div>
+  </main>
 </div>
 {% endblock %}

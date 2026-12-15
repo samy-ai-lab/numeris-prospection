@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import db, learning, services
+from . import db, learning, services, ui
 from .auth import ROLES, check_password, hash_password
 from .markdown import render as md_render
 from .pipeline import engine
@@ -43,7 +43,7 @@ templates.env.globals.update(STAGES=db.STAGES, STAGE_LABELS=db.STAGE_LABELS, RES
                              RESULT_LABELS=db.RESULT_LABELS, ROLES=ROLES)
 templates.env.filters["md"] = md_render
 templates.env.filters["fromjson"] = lambda s: json.loads(s) if s else []
-templates.env.filters["dt"] = lambda s: (s or "")[:16].replace("T", " ")
+ui.register(templates.env)
 
 
 def worker_key() -> str:
@@ -77,8 +77,20 @@ def bureau(user=Depends(current_user)):
     return user
 
 
+def nav_counts(user) -> dict:
+    """Petits compteurs affichés dans le menu (fiches à valider, appels qui attendent)."""
+    today = date.today().isoformat()
+    row = conn.execute(
+        "SELECT SUM(CASE WHEN stage='a_valider' THEN 1 ELSE 0 END) a_valider,"
+        " SUM(CASE WHEN (stage='a_appeler' AND (owner_id=? OR owner_id IS NULL))"
+        " OR (stage='rappel' AND owner_id=? AND substr(next_action_at,1,10)<=?) THEN 1 ELSE 0 END) calls"
+        " FROM companies", (user["id"], user["id"], today)).fetchone()
+    return {"a_valider": row["a_valider"] or 0, "calls": row["calls"] or 0}
+
+
 def render(request, name, user, **ctx):
-    return templates.TemplateResponse(request, name, {"user": user, "path": request.url.path, **ctx})
+    return templates.TemplateResponse(request, name, {"user": user, "path": request.url.path,
+                                                      "nav": nav_counts(user), **ctx})
 
 
 @app.get("/setup", response_class=HTMLResponse)
@@ -172,7 +184,9 @@ def leads(request: Request, stage: str = "", q: str = "", owner: str = "", user=
     sql += " ORDER BY c.score DESC NULLS LAST, c.updated_at DESC LIMIT 500"
     rows = conn.execute(sql, args).fetchall()
     users = conn.execute("SELECT id, name, role FROM users WHERE active=1 ORDER BY name").fetchall()
-    return render(request, "leads.html", user, rows=rows, stage=stage, q=q, owner=owner, users=users)
+    counts = {r["stage"]: r["n"] for r in conn.execute("SELECT stage, COUNT(*) n FROM companies GROUP BY stage")}
+    return render(request, "leads.html", user, rows=rows, stage=stage, q=q, owner=owner, users=users,
+                  counts=counts, total=sum(counts.values()))
 
 
 @app.post("/leads/bulk")

@@ -37,6 +37,9 @@ except Exception as exc:  # démarrage impossible : page de diagnostic
         else:
             if not url.startswith(("postgres://", "postgresql://")):
                 hints.append("DATABASE_URL doit commencer par postgresql:// (copiez l'URI complète).")
+            if url != url.strip():
+                hints.append("DATABASE_URL se termine par un espace ou un retour à la ligne : modifiez la variable sur Vercel, "
+                             "supprimez tout ce qui suit /postgres, enregistrez puis Redeploy.")
             if "[" in url or "]" in url:
                 hints.append("L'adresse contient encore des crochets : remplacez [YOUR-PASSWORD] par le mot de passe, sans crochets.")
             if "supabase.co:5432" in url:

@@ -1,161 +1,219 @@
 {% extends "base.html" %}
-{% from "_macros.html" import stage as st, score %}
+{% from "_macros.html" import stage as st, score, avatar, empty, head %}
 {% set ai = signals.get('ai') or {} %}
+{% block title %}{{ c.name }} · Numeris Prospection{% endblock %}
 {% block content %}
-<div class="toolbar">
-  <div style="flex:1">
-    <h1 style="margin:0">{{ c.name }}</h1>
-    <span class="muted">{{ c.naf_label or c.naf or '' }}{% if c.tranche_effectif %} · tranche {{ c.tranche_effectif }}{% endif %}{% if c.city %} · {{ c.city }}{% endif %}{% if c.siren %} · SIREN {{ c.siren }}{% endif %}</span>
-  </div>
-  {{ score(c.score) }} {{ st(c.stage) }}
-</div>
-{% if c.stage == 'oppose' %}<div class="alert err">Cette entreprise a demandé à ne plus être contactée. Ne pas appeler.</div>{% endif %}
-
-<div class="grid lead-grid">
-  <div class="grid">
-    <div class="card" id="appel">
-      <div class="row">
-        <div>
-          <label>Standard</label>
-          {% if c.phone %}<a class="phone" href="tel:{{ c.phone|replace(' ', '') }}" onclick="startTimer()">{{ c.phone }}</a>{% else %}<span class="muted">Pas de numéro. Ajoutez-le ci-dessous.</span>{% endif %}
-          {% if c.dirigeant %}<div class="muted">Dirigeant (registre officiel) : {{ c.dirigeant }}</div>{% endif %}
-          {% if c.website %}<div><a href="{{ c.website if c.website.startswith('http') else 'https://' ~ c.website }}" target="_blank" rel="noopener">{{ c.website }}</a></div>{% endif %}
-        </div>
-        <div class="shrink" style="text-align:right">
-          <label>Durée de l'appel</label>
-          <span class="timer" id="timer">00:00</span><br>
-          <button type="button" class="light" onclick="startTimer()">Démarrer</button>
-          <button type="button" class="light" onclick="stopTimer()">Arrêter</button>
-        </div>
-      </div>
-      {% if ai.speech %}<h3>Speech proposé par l'IA</h3><div class="speech">{{ ai.speech }}</div>{% endif %}
-      {% if ai.objection %}<h3>Objection probable</h3><div class="speech" style="border-color:var(--bleu)">{{ ai.objection }}</div>{% endif %}
-      {% if ai.missions %}<p><b>Missions à proposer :</b> {{ ai.missions|join(', ') }}</p>{% endif %}
-
-      <form method="post" action="/leads/{{ c.id }}/call">
-        <h3>Résultat de l'appel</h3>
-        <div class="results">
-          {% for k, l in RESULTS %}<label><input type="radio" name="result" value="{{ k }}" required> {{ l }}</label>{% endfor %}
-        </div>
-        <label>Notes (ce qui a été dit, objections, besoins). L'IA s'en servira pour apprendre.</label>
-        <textarea name="note" placeholder="Ex : la secrétaire dit que le neveu du gérant gère l'informatique, rappeler en janvier."></textarea>
-        <div class="row">
-          <div><label>Rappeler le (optionnel)</label><input type="datetime-local" name="next_at"></div>
-          <input type="hidden" name="duration_s" id="duration_s">
-          <div class="shrink"><button class="dev big">Enregistrer l'appel</button></div>
-        </div>
-      </form>
+<a class="back" href="/leads">{{ icon('arrow-left', 16) }} Cahier commun</a>
+<div class="lead-head">
+  <span class="logo-box hide-m">{{ icon('building', 26) }}</span>
+  <div class="t">
+    <h1>{{ c.name }}</h1>
+    <div class="tags">
+      {% if c.naf_label or c.naf %}<span class="tag" title="Code NAF {{ c.naf or '' }}">{{ icon('building', 14) }} {{ c.naf_label or c.naf }}</span>{% endif %}
+      {% if c.tranche_effectif|tranche %}<span class="tag">{{ icon('users', 14) }} {{ c.tranche_effectif|tranche }}</span>{% endif %}
+      {% if c.city %}<span class="tag">{{ icon('pin', 14) }} {{ c.city|title }}</span>{% endif %}
+      {% if c.siren %}<span class="tag">{{ icon('file', 14) }} SIREN {{ c.siren }}</span>{% endif %}
+      {% if c.is_former_client %}<span class="tag">{{ icon('award', 14) }} ancien client</span>{% endif %}
     </div>
+  </div>
+  <div class="right">
+    {{ st(c.stage) }}
+    {% if c.score is not none %}<div class="score-ring" style="--v:{{ c.score }}" title="Note de pertinence sur 100"><span>{{ c.score }}<small>/100</small></span></div>{% endif %}
+  </div>
+</div>
 
-    <div class="card">
-      <div class="toolbar"><h2 style="margin:0;flex:1">Fiche résumé</h2>
-        {% if summary %}<span class="muted">version {{ summary.version }} · {{ 'écrite par l\'IA' if summary.by_ai else 'relue par l\'équipe' }} · {{ summary.updated_at|dt }}</span>{% endif %}
+{% if c.stage == 'oppose' %}<div class="alert err">{{ icon('ban') }}<div><b>Ne pas appeler.</b> Cette entreprise a demandé à ne plus être contactée.</div></div>{% endif %}
+{% if c.stage == 'transmis' %}<div class="alert ok">{{ icon('send') }}<div>Transmise à un chargé de contrat. Elle apparaît sur sa page « Ma journée ».</div></div>{% endif %}
+
+<div class="grid split">
+  <div class="stack">
+    <section class="card call-card" id="appel">
+      <div class="call-top">
+        <div>
+          <div class="eyebrow">Standard</div>
+          {% if c.phone %}<a class="phone" href="tel:{{ c.phone|replace(' ', '') }}" onclick="startTimer()">{{ icon('phone', 22) }} {{ c.phone }}</a>
+          {% else %}<div class="muted" style="font-size:15px;margin-top:4px">Pas encore de numéro. Ajoute-le dans « Infos de la fiche ».</div>{% endif %}
+          <div class="who">
+            {% if c.dirigeant %}Dirigeant : {{ c.dirigeant }}{% endif %}
+            {% if c.website %}{{ ' · ' if c.dirigeant }}<a href="{{ c.website if c.website.startswith('http') else 'https://' ~ c.website }}" target="_blank" rel="noopener">{{ c.website.replace('https://', '').replace('http://', '').rstrip('/') }}</a>{% endif %}
+          </div>
+        </div>
+        <div class="timer-box" id="timer-box">
+          <span class="rec" aria-hidden="true"></span>
+          <span class="timer" id="timer" aria-live="off">00:00</span>
+          <button type="button" class="sm light" id="timer-btn" onclick="toggleTimer()">{{ icon('play', 14) }} Chrono</button>
+        </div>
       </div>
-      {% if summary %}<div class="summary">{{ summary.markdown|md|safe }}</div>{% else %}<div class="empty">Pas encore de fiche. Elle sera écrite pendant la nuit.</div>{% endif %}
-      <details><summary>Corriger la fiche</summary>
+      <div class="call-body">
+        {% if ai.speech %}
+        <p class="script-label"><span>{{ icon('message', 16) }} Ce que tu peux dire</span><button type="button" class="sm ghost" onclick="copyText('speech', this)">{{ icon('copy', 14) }} Copier</button></p>
+        <div class="script" id="speech">{{ ai.speech }}</div>
+        {% endif %}
+        {% if ai.objection %}
+        <p class="script-label mt"><span>{{ icon('shield', 16) }} Si on te répond…</span></p>
+        <div class="script objection">{{ ai.objection }}</div>
+        {% endif %}
+        {% if ai.missions %}
+        <p class="script-label mt"><span>{{ icon('bulb', 16) }} Missions à proposer</span></p>
+        <div class="chips">{% for m in ai.missions %}<span class="chip">{{ m|capitalize }}</span>{% endfor %}</div>
+        {% endif %}
+        {% if not (ai.speech or ai.objection or ai.missions) %}
+        <div class="alert info m0">{{ icon('sparkles') }}<div>Le speech sera préparé par l'IA pendant la nuit. En attendant, présente la Numeris et demande qui s'occupe de l'informatique.</div></div>
+        {% endif %}
+
+        <form method="post" action="/leads/{{ c.id }}/call" class="mt" style="border-top:1px solid var(--bord);padding-top:18px">
+          <h2>Comment s'est passé l'appel ?</h2>
+          <fieldset class="results" style="border:0;padding:0;margin:12px 0 0">
+            <legend class="sr-only">Résultat de l'appel</legend>
+            {% for k, l in RESULTS %}
+            <label class="r-{{ k }}"><input type="radio" name="result" value="{{ k }}" required><span class="opt">{{ icon(RESULT_ICONS[k], 22) }}{{ l }}</span></label>
+            {% endfor %}
+          </fieldset>
+          <label for="note">Notes <span class="hint">Ce qui a été dit, les besoins, les objections. L'IA s'en sert pour s'améliorer.</span></label>
+          <textarea id="note" name="note" placeholder="Ex : la secrétaire dit que le neveu du gérant gère l'informatique, rappeler en janvier."></textarea>
+          <div class="row">
+            <div><label for="next_at">Rappeler le <span class="hint">Optionnel</span></label><input id="next_at" type="datetime-local" name="next_at"></div>
+            <input type="hidden" name="duration_s" id="duration_s">
+            <div class="shrink grow-m"><button class="dev big">{{ icon('check') }} Enregistrer l'appel</button></div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        {{ head('file', 'Fiche résumé', ('Version ' ~ summary.version ~ ' · ' ~ ('écrite par l\'IA' if summary.by_ai else 'relue par l\'équipe') ~ ' · ' ~ summary.updated_at|dt) if summary else 'Ce qu\'il faut savoir avant d\'appeler', 'crea') }}
+      </div>
+      {% if summary %}<div class="summary">{{ summary.markdown|md|safe }}</div>
+      {% else %}{{ empty('sparkles', 'Pas encore de fiche', 'L\'IA l\'écrira pendant la nuit à partir des sources publiques.') }}{% endif %}
+      <details class="fold"><summary>{{ icon('chevron', 16, 'chev') }} Corriger la fiche</summary>
         <form method="post" action="/leads/{{ c.id }}/summary">
-          <textarea name="markdown" style="min-height:260px">{{ summary.markdown if summary else '# ' ~ c.name }}</textarea>
-          <p class="muted">Une fiche corrigée à la main est marquée « relue » : l'IA ne l'écrasera plus, elle ajoutera seulement les nouveaux appels.</p>
+          <textarea name="markdown" style="min-height:260px;margin-top:12px" aria-label="Texte de la fiche">{{ summary.markdown if summary else '# ' ~ c.name }}</textarea>
+          <p class="muted mt-s">Une fiche corrigée à la main est marquée « relue » : l'IA ne l'écrasera plus, elle ajoutera seulement les nouveaux appels.</p>
           <button class="light">Enregistrer la fiche</button>
         </form>
       </details>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>Historique</h2>
+    <section class="card">
+      <div class="card-head">{{ head('clock', 'Historique') }}</div>
       {% if history %}
       <ul class="timeline">
         {% for i in history %}
-        <li class="{{ i.kind }}"><b>{{ RESULT_LABELS.get(i.result, i.kind|capitalize) }}</b> · {{ i.author or 'IA' }} · <span class="muted">{{ i.created_at|dt }}{% if i.duration_s %} · {{ (i.duration_s // 60) }} min {{ i.duration_s % 60 }} s{% endif %}</span>
-          {% if i.note %}<div>{{ i.note }}</div>{% endif %}</li>
+        <li class="{{ i.kind }}"><span class="dot"></span>
+          <b>{{ RESULT_LABELS.get(i.result) if i.result else {'transmission': 'Transmise', 'note': 'Note'}.get(i.kind, i.kind|capitalize) }}</b>
+          <span class="muted">· {{ i.author or 'IA' }} · {{ i.created_at|dt }}{% if i.duration_s %} · {{ i.duration_s|duration }}{% endif %}</span>
+          {% if i.note %}<div class="note">{{ i.note }}</div>{% endif %}</li>
         {% endfor %}
       </ul>
-      {% else %}<div class="empty">Aucun échange pour l'instant.</div>{% endif %}
-    </div>
+      {% else %}{{ empty('clock', 'Aucun échange pour l\'instant', 'Chaque appel enregistré s\'affichera ici.') }}{% endif %}
+    </section>
   </div>
 
-  <div class="grid" style="align-content:start">
-    <div class="card" id="transmettre">
-      <h2>Transmettre à un chargé de contrat</h2>
-      {% if c.stage == 'transmis' %}<div class="alert ok">Transmis. Le chargé de contrat la voit sur sa page « Ma journée ».</div>{% endif %}
+  <div class="stack">
+    <section class="card" id="transmettre">
+      <div class="card-head">{{ head('send', 'Transmettre', 'À un chargé de contrat, quand c\'est intéressé', 'vert') }}</div>
       <form method="post" action="/leads/{{ c.id }}/transmit">
-        <select name="charge_id" required>
-          <option value="">Choisir</option>
+        <label for="charge_id" style="margin-top:0">Chargé de contrat</label>
+        <select id="charge_id" name="charge_id" required>
+          <option value="">Choisir…</option>
           {% for u in users if u.role in ('charge', 'bureau') %}<option value="{{ u.id }}" {{ 'selected' if u.id == c.charge_id }}>{{ u.name }} ({{ ROLES[u.role] }})</option>{% endfor %}
         </select>
-        <label>Message (besoin, budget évoqué, meilleur moment)</label>
-        <textarea name="message"></textarea>
-        <p><button class="ok" style="width:100%">Transmettre en un clic</button></p>
+        <label for="message">Message <span class="hint">Besoin, budget évoqué, meilleur moment pour rappeler</span></label>
+        <textarea id="message" name="message" style="min-height:80px"></textarea>
+        <button class="ok block mt-s">{{ icon('send', 16) }} Transmettre</button>
       </form>
       {% if c.stage in ('transmis', 'interesse') %}
-      <form method="post" action="/leads/{{ c.id }}/outcome" class="row">
-        <div><input name="reason" placeholder="Motif (si refus)"></div>
-        <div class="shrink"><button name="outcome" value="gagne" class="ok">Signée</button> <button name="outcome" value="perdu" class="light">Refus</button></div>
+      <form method="post" action="/leads/{{ c.id }}/outcome" style="border-top:1px solid var(--bord);margin-top:16px;padding-top:4px">
+        <label for="reason">Et alors, signée ?</label>
+        <input id="reason" name="reason" placeholder="Motif, en cas de refus">
+        <div class="form-actions" style="margin-top:10px">
+          <button name="outcome" value="gagne" class="ok">{{ icon('award', 16) }} Mission signée</button>
+          <button name="outcome" value="perdu" class="light">Refus</button>
+        </div>
       </form>
       {% endif %}
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>Pourquoi ce score</h2>
+    <section class="card">
+      <div class="card-head">{{ head('trend', 'Pourquoi cette note') }}</div>
       {% if details %}
-      <table>{% for d in details %}<tr><td>{{ d.label }}</td><td style="text-align:right"><b>+{{ d.points }}</b></td></tr>{% endfor %}</table>
-      {% else %}<div class="muted">Pas de détail (ajout manuel ou import).</div>{% endif %}
-      {% if ai.pertinence is defined %}<p class="muted">Pertinence estimée par l'IA : {{ ai.pertinence }}/10</p>{% endif %}
-      {% if signals.errors %}<p class="muted">Étapes en erreur : {{ signals.errors|join(', ') }}</p>{% endif %}
-    </div>
+      <ul class="score-lines">
+        {% for d in details %}<li><span>{{ d.label }}</span><b>+{{ d.points }}</b><div class="bar"><i style="width:{{ [d.points * 4, 100]|min }}%"></i></div></li>{% endfor %}
+      </ul>
+      {% else %}<p class="muted m0">Pas de détail : la fiche a été ajoutée à la main ou importée.</p>{% endif %}
+      {% if ai.pertinence is defined %}<p class="muted mt-s m0">{{ icon('sparkles', 14) }} Pertinence estimée par l'IA : <b>{{ ai.pertinence }}/10</b></p>{% endif %}
+      {% if signals.errors %}<p class="muted mt-s m0">Étapes en erreur : {{ signals.errors|join(', ') }}</p>{% endif %}
+    </section>
 
-    <div class="card">
-      <h2>Contacts</h2>
+    <section class="card">
+      <div class="card-head">{{ head('users', 'Contacts') }}</div>
       {% for p in contacts %}
-      <p><b>{{ p.name }}</b>{% if p.role %} · {{ p.role }}{% endif %}{% if p.opposed %} <span class="pill oppose">opposé</span>{% endif %}<br>
-        {% if p.phone %}<a href="tel:{{ p.phone|replace(' ', '') }}">{{ p.phone }}</a> {% endif %}{% if p.email %}{{ p.email }}{% endif %}<br>
-        <span class="muted">Source : {{ p.source }} · {{ p.collected_at|dt }}</span></p>
-      {% else %}<p class="muted">Aucun contact nominatif.</p>{% endfor %}
-      <details><summary>Ajouter un contact</summary>
+      <div class="contact">{{ avatar(p.name) }}
+        <div><b>{{ p.name }}{% if p.opposed %} <span class="pill oppose">opposé</span>{% endif %}</b>
+          {% if p.role %}<span class="muted">{{ p.role }}</span><br>{% endif %}
+          {% if p.phone %}<a href="tel:{{ p.phone|replace(' ', '') }}">{{ p.phone }}</a>{% endif %}{% if p.phone and p.email %} · {% endif %}{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% endif %}
+          <div class="muted">Source : {{ p.source }} · {{ p.collected_at|day }}</div></div>
+      </div>
+      {% else %}<p class="muted m0">Aucun contact nominatif pour l'instant.</p>{% endfor %}
+      <details class="fold"><summary>{{ icon('plus', 16) }} Ajouter un contact</summary>
         <form method="post" action="/leads/{{ c.id }}/contact">
-          <label>Nom *</label><input name="name" required>
-          <label>Fonction</label><input name="role">
-          <label>Téléphone professionnel</label><input name="phone">
-          <label>Email professionnel</label><input name="email" type="email">
-          <label>Source (RGPD) *</label><input name="source" required placeholder="Ex : appel au standard, site web, salon">
-          <p><button class="light">Ajouter</button></p>
+          <label for="ct-name">Nom</label><input id="ct-name" name="name" required>
+          <label for="ct-role">Fonction</label><input id="ct-role" name="role" placeholder="Ex : gérante, office manager">
+          <div class="row"><div><label for="ct-phone">Téléphone pro</label><input id="ct-phone" name="phone" type="tel"></div>
+            <div><label for="ct-mail">Email pro</label><input id="ct-mail" name="email" type="email"></div></div>
+          <label for="ct-src">D'où vient ce contact ? <span class="hint">Obligatoire (RGPD)</span></label><input id="ct-src" name="source" required placeholder="Ex : appel au standard, site web, salon">
+          <button class="light mt-s">Ajouter le contact</button>
         </form>
       </details>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>Modifier</h2>
+    <details class="card" {{ 'open' if not c.phone }}>
+      <summary class="card-head m0">{{ head('pencil', 'Infos de la fiche', 'Étape, numéro, site, suivi') }}{{ icon('chevron', 18, 'chev') }}</summary>
       <form method="post" action="/leads/{{ c.id }}/update">
-        <label>Étape</label>
-        <select name="stage">{% for k, l in STAGES %}<option value="{{ k }}" {{ 'selected' if k == c.stage }}>{{ l }}</option>{% endfor %}</select>
-        <label>Attribuée à</label>
-        <select name="owner_id"><option value="">Personne</option>{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == c.owner_id }}>{{ u.name }}</option>{% endfor %}</select>
-        <label>Standard</label><input name="phone" value="{{ c.phone or '' }}">
-        <label>Site web</label><input name="website" value="{{ c.website or '' }}">
-        <label>Prochaine action</label><input type="datetime-local" name="next_at" value="{{ (c.next_action_at or '')[:16] }}">
-        <p><button class="light">Enregistrer</button></p>
+        <label for="f-stage">Étape</label>
+        <select id="f-stage" name="stage">{% for k, l in STAGES %}<option value="{{ k }}" {{ 'selected' if k == c.stage }}>{{ l }}</option>{% endfor %}</select>
+        <label for="f-owner">Suivie par</label>
+        <select id="f-owner" name="owner_id"><option value="">Personne</option>{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == c.owner_id }}>{{ u.name }}</option>{% endfor %}</select>
+        <label for="f-phone">Standard</label><input id="f-phone" name="phone" type="tel" value="{{ c.phone or '' }}">
+        <label for="f-web">Site web</label><input id="f-web" name="website" value="{{ c.website or '' }}">
+        <label for="f-next">Prochaine action</label><input id="f-next" type="datetime-local" name="next_at" value="{{ (c.next_action_at or '')[:16] }}">
+        <div class="form-actions"><button class="soft">Enregistrer</button></div>
       </form>
-      <form method="post" action="/leads/{{ c.id }}/oppose" onsubmit="return confirm('Ajouter à la liste d\'opposition ? Elle ne sera plus jamais proposée.')">
-        <button class="danger">Ne plus jamais contacter</button>
+      <p class="muted mt m0">Source : {{ c.source }} · ajoutée {{ c.collected_at|day }}</p>
+    </details>
+
+    <div class="danger-zone">
+      <p>L'entreprise ne veut plus être appelée ? Elle sera bloquée pour toujours, même lors des prochaines recherches.</p>
+      <form method="post" action="/leads/{{ c.id }}/oppose" onsubmit="return confirm('Ajouter cette entreprise à la liste d\'opposition ? Elle ne sera plus jamais proposée.')">
+        <button class="danger sm">{{ icon('ban', 16) }} Ne plus jamais contacter</button>
       </form>
-      <p class="muted">Source : {{ c.source }} · collectée le {{ c.collected_at|dt }}</p>
     </div>
   </div>
 </div>
 {% endblock %}
 {% block scripts %}
 <script>
-let t0 = null, tick = null;
+let t0 = null, tick = null, elapsed = 0;
+const box = document.getElementById('timer-box'), btn = document.getElementById('timer-btn');
+const PLAY = btn.innerHTML, STOP = '<svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg> Arrêter';
 function fmt(s) { return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
 function startTimer() {
   if (tick) return;
-  t0 = Date.now();
+  t0 = Date.now() - elapsed * 1000;
+  box.classList.add('running'); btn.innerHTML = STOP;
   tick = setInterval(() => {
-    const s = Math.round((Date.now() - t0) / 1000);
-    document.getElementById('timer').textContent = fmt(s);
-    document.getElementById('duration_s').value = s;
+    elapsed = Math.round((Date.now() - t0) / 1000);
+    document.getElementById('timer').textContent = fmt(elapsed);
+    document.getElementById('duration_s').value = elapsed;
   }, 1000);
 }
-function stopTimer() { clearInterval(tick); tick = null; }
+function stopTimer() { clearInterval(tick); tick = null; box.classList.remove('running'); btn.innerHTML = PLAY; }
+function toggleTimer() { tick ? stopTimer() : startTimer(); }
+function copyText(id, b) {
+  navigator.clipboard && navigator.clipboard.writeText(document.getElementById(id).innerText).then(() => {
+    const old = b.innerHTML; b.textContent = 'Copié'; setTimeout(() => b.innerHTML = old, 1500);
+  });
+}
 </script>
 {% endblock %}

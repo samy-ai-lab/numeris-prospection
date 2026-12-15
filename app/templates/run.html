@@ -1,14 +1,32 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty, head %}
+{% block title %}Compte rendu de nuit · Numeris Prospection{% endblock %}
 {% block content %}
-<h1>Exécution du {{ r.started_at|dt }} (UTC)</h1>
-<p>Pipeline : <b>{{ r.pname or 'supprimé' }}</b> · statut {{ r.status }} · {{ r.created }} nouvelles entreprises, {{ r.updated }} mises à jour.</p>
-<div class="card">
-  <h2>Journal</h2>
-  <table>
-    <tr><th>Nœud</th><th>Niveau</th><th>Message</th></tr>
-    {% for l in log %}
-    <tr><td class="muted">{{ l.node if l is mapping else '' }}</td><td>{{ l.level if l is mapping else '' }}</td><td>{{ l.msg if l is mapping else l }}</td></tr>
-    {% else %}<tr><td colspan="3" class="empty">Journal vide.</td></tr>{% endfor %}
-  </table>
+<a class="back" href="/pipelines">{{ icon('arrow-left', 16) }} Recherche de nuit</a>
+<div class="page-head">
+  <div>
+    <h1>Nuit du {{ r.started_at|day }}</h1>
+    <p class="lead-text">Recette « {{ r.pname or 'supprimée' }} » · démarrée {{ r.started_at|dt }}</p>
+  </div>
+  {% if r.status == 'ok' %}<span class="pill gagne">Terminée sans erreur</span>{% else %}<span class="pill perdu">{{ r.status }}</span>{% endif %}
 </div>
+<div class="stats" style="grid-template-columns:repeat(2,minmax(0,220px))">
+  <div class="stat s-gagne"><span class="ic-wrap">{{ icon('plus') }}</span><div><b>{{ r.created }}</b><span>nouvelles entreprises</span></div></div>
+  <div class="stat s-valider"><span class="ic-wrap">{{ icon('pencil') }}</span><div><b>{{ r.updated }}</b><span>fiches mises à jour</span></div></div>
+</div>
+<section class="card flush">
+  <div class="card-head" style="padding:20px 22px 0">{{ head('list', 'Journal détaillé', 'Ce que chaque bloc a fait, dans l\'ordre') }}</div>
+  {% if log %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Bloc</th><th>Type</th><th>Message</th></tr></thead>
+    <tbody>
+    {% for l in log %}
+    <tr><td class="muted">{{ l.node if l is mapping else '' }}</td>
+      <td>{% if l is mapping and l.level %}<span class="log-level {{ l.level }}">{{ {'info': 'info', 'warn': 'attention', 'warning': 'attention', 'error': 'erreur'}.get(l.level, l.level) }}</span>{% endif %}</td>
+      <td>{{ l.msg if l is mapping else l }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}{{ empty('list', 'Journal vide') }}{% endif %}
+</section>
 {% endblock %}

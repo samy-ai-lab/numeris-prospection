@@ -1,61 +1,77 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty, head %}
+{% block title %}Ce que l'IA apprend · Numeris Prospection{% endblock %}
+{% macro rate(v, tone) %}{% if v is not none %}<div class="rate"><div class="bar {{ tone }}"><i style="width:{{ (v * 100)|round|int }}%"></i></div><span>{{ (v * 100)|round|int }} %</span></div>{% else %}<span class="muted">-</span>{% endif %}{% endmacro %}
 {% block content %}
-<h1>Ce que l'IA apprend</h1>
-<p class="muted">L'IA apprend de trois choses : nos anciens clients et les missions signées, les refus, et les notes d'appel. Rien ne change sans l'accord du bureau : les nouveaux points du score sont seulement proposés.</p>
-
-<div class="card" style="margin-bottom:16px">
-  <h2>Score : points proposés</h2>
-  {% for s in sugg %}
-    <h3>{{ s.pipeline.name }} <span class="muted">({{ s.positives }} succès, {{ s.negatives }} échecs)</span></h3>
-    {% if not s.enough %}
-      <div class="alert">Il faut au moins {{ min_outcomes }} résultats (signées, perdues ou opposées), dont au moins un succès et un échec, avant de proposer des changements. Importez vos anciens clients dans Paramètres pour démarrer plus vite.</div>
-    {% endif %}
-    <table>
-      <tr><th>Règle</th><th>Présente chez les succès</th><th>Présente chez les échecs</th><th>Points actuels</th><th>Proposés</th></tr>
-      {% for r in s.rules %}
-      <tr><td>{{ r.label }}</td>
-        <td>{% if r.rate_pos is not none %}{{ (r.rate_pos * 100)|round|int }} %{% else %}-{% endif %}</td>
-        <td>{% if r.rate_neg is not none %}{{ (r.rate_neg * 100)|round|int }} %{% else %}-{% endif %}</td>
-        <td>{{ r.points }}</td>
-        <td>{% if r.suggested > r.points|int %}<span class="up">{{ r.suggested }} ▲</span>{% elif r.suggested < r.points|int %}<span class="down">{{ r.suggested }} ▼</span>{% else %}{{ r.suggested }}{% endif %}</td></tr>
-      {% endfor %}
-    </table>
-    {% if s.enough and user.role == 'bureau' %}
-    <form method="post" action="/learning/apply" style="margin-top:10px">
-      <input type="hidden" name="pipeline_id" value="{{ s.pipeline.id }}"><input type="hidden" name="node_id" value="{{ s.node }}">
-      <button>Appliquer ces points au pipeline</button>
-    </form>
-    {% endif %}
-  {% else %}<div class="empty">Aucun pipeline avec un nœud Score.</div>{% endfor %}
+<div class="page-head">
+  <div>
+    <h1>Ce que l'IA apprend</h1>
+    <p class="lead-text">L'IA s'améliore grâce à nos anciens clients, aux missions signées, aux refus et à vos notes d'appel. Rien ne change sans l'accord du bureau : elle propose, le bureau décide.</p>
+  </div>
 </div>
 
+<section class="card mb">
+  <div class="card-head">{{ head('trend', 'Comment noter les entreprises', 'Pour chaque critère : est-il plus fréquent chez les entreprises qui ont signé que chez celles qui ont refusé ?') }}</div>
+  {% for s in sugg %}
+    <div class="toolbar" style="margin:6px 0 12px">
+      <b>{{ s.pipeline.name }}</b>
+      <span class="pill gagne plain">{{ s.positives }} succès</span><span class="pill perdu plain">{{ s.negatives }} échecs</span>
+    </div>
+    {% if not s.enough %}
+      <div class="alert info">{{ icon('info') }}<div>Encore un peu de patience : il faut au moins {{ min_outcomes }} résultats (signées, perdues ou opposées), dont au moins un succès et un échec, avant de proposer des changements. Pour aller plus vite, importe les anciens clients dans <a href="/settings">Paramètres</a>.</div></div>
+    {% endif %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Critère</th><th>Chez celles qui signent</th><th>Chez celles qui refusent</th><th class="t-right">Points actuels</th><th class="t-right">Proposés</th></tr></thead>
+      <tbody>
+      {% for r in s.rules %}
+      <tr><td>{{ r.label }}</td>
+        <td>{{ rate(r.rate_pos, 'vert') }}</td>
+        <td>{{ rate(r.rate_neg, 'rouge') }}</td>
+        <td class="t-right num">{{ r.points }}</td>
+        <td class="t-right">{% if r.suggested > r.points|int %}<span class="delta up">{{ r.suggested }} ↑</span>{% elif r.suggested < r.points|int %}<span class="delta down">{{ r.suggested }} ↓</span>{% else %}<span class="num muted">{{ r.suggested }}</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% if s.enough and user.role == 'bureau' %}
+    <form method="post" action="/learning/apply" class="form-actions">
+      <input type="hidden" name="pipeline_id" value="{{ s.pipeline.id }}"><input type="hidden" name="node_id" value="{{ s.node }}">
+      <button>{{ icon('check', 16) }} Appliquer ces points au pipeline</button>
+      <span class="muted">Tu pourras toujours les modifier dans la recette.</span>
+    </form>
+    {% endif %}
+  {% else %}{{ empty('trend', 'Aucune recette avec un bloc « Score »', 'Ajoute un bloc Score dans une recette de recherche pour que l\'IA puisse proposer des points.') }}{% endfor %}
+</section>
+
 <div class="grid g2">
-  <div class="card">
-    <h2>Profils de nos clients</h2>
-    <p class="muted">Utilisés par le nœud « Sosies des anciens clients ».</p>
-    <table><tr><th>Secteur (NAF)</th><th>Tranche</th><th>Clients</th></tr>
-      {% for p in profiles %}<tr><td>{{ p.naf }}</td><td>{{ p.tranche or '-' }}</td><td>{{ p.n }}</td></tr>
-      {% else %}<tr><td colspan="3" class="empty">Aucun ancien client avec un code NAF. Importez-les dans Paramètres.</td></tr>{% endfor %}
-    </table>
-  </div>
-  <div class="card">
-    <h2>Leçons données à l'IA</h2>
-    <p class="muted">Ajoutées aux consignes de l'IA chaque nuit (anonymes, sans nom de personne).</p>
-    <ul>{% for l in lessons %}<li>{{ l }}</li>{% else %}<li class="muted">Pas encore assez d'appels.</li>{% endfor %}</ul>
-  </div>
-  <div class="card">
-    <h2>Secteurs qui répondent</h2>
-    <table><tr><th>Secteur</th><th>Contactées</th><th>Intéressées</th><th>Signées</th></tr>
-      {% for s in sectors %}<tr><td>{{ s.label or s.naf }}</td><td>{{ s.n }}</td><td>{{ s.interesses or 0 }}</td><td>{{ s.signes or 0 }}</td></tr>
-      {% else %}<tr><td colspan="4" class="empty">Pas encore de données.</td></tr>{% endfor %}
-    </table>
-  </div>
-  <div class="card">
-    <h2>Déroulé des appels</h2>
-    <table><tr><th>Résultat</th><th>Nombre</th><th>Durée moyenne</th></tr>
-      {% for c in calls %}<tr><td>{{ c.result }}</td><td>{{ c.n }}</td><td>{% if c.avg_s %}{{ (c.avg_s / 60)|round(1) }} min{% else %}-{% endif %}</td></tr>
-      {% else %}<tr><td colspan="3" class="empty">Aucun appel enregistré.</td></tr>{% endfor %}
-    </table>
-  </div>
+  <section class="card">
+    <div class="card-head">{{ head('bulb', 'Leçons données à l\'IA', 'Ajoutées à ses consignes chaque nuit, sans nom de personne', 'crea') }}</div>
+    {% if lessons %}<ul class="lessons">{% for l in lessons %}<li>{{ icon('sparkles', 16) }}<span>{{ l }}</span></li>{% endfor %}</ul>
+    {% else %}{{ empty('bulb', 'Pas encore assez d\'appels', 'Dès que l\'équipe aura noté quelques appels, l\'IA en tirera des leçons.') }}{% endif %}
+  </section>
+  <section class="card">
+    <div class="card-head">{{ head('award', 'Profils de nos clients', 'Utilisés pour trouver des entreprises qui leur ressemblent', 'vert') }}</div>
+    {% if profiles %}
+    <table><thead><tr><th>Secteur</th><th>Taille</th><th class="t-right">Clients</th></tr></thead><tbody>
+      {% for p in profiles %}<tr><td>{{ p.label or p.naf }}<span class="muted" style="display:block">{{ p.naf }}</span></td><td class="muted">{{ p.tranche|tranche or '-' }}</td><td class="t-right num">{{ p.n }}</td></tr>{% endfor %}
+    </tbody></table>
+    {% else %}{{ empty('award', 'Aucun ancien client', 'Importe-les dans Paramètres avec leur code NAF.') }}{% endif %}
+  </section>
+  <section class="card">
+    <div class="card-head">{{ head('building', 'Secteurs qui répondent') }}</div>
+    {% if sectors %}
+    <div class="table-wrap"><table><thead><tr><th>Secteur</th><th class="t-right">Appelées</th><th class="t-right">Intéressées</th><th class="t-right">Signées</th></tr></thead><tbody>
+      {% for s in sectors %}<tr><td>{{ s.label or s.naf }}</td><td class="t-right num">{{ s.n }}</td><td class="t-right num">{{ s.interesses or 0 }}</td><td class="t-right num"><b>{{ s.signes or 0 }}</b></td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}{{ empty('building', 'Pas encore de données') }}{% endif %}
+  </section>
+  <section class="card">
+    <div class="card-head">{{ head('phone', 'Comment se passent les appels', '', 'dev') }}</div>
+    {% if calls %}
+    {% set total = calls|sum(attribute='n') %}
+    <ul class="score-lines">
+      {% for c in calls %}<li><span>{{ c.result }} <span class="muted">· {% if c.avg_s %}{{ (c.avg_s / 60)|round(1)|replace('.', ',') }} min en moyenne{% else %}durée inconnue{% endif %}</span></span><b>{{ c.n }}</b><div class="bar"><i style="width:{{ (c.n / total * 100)|round|int }}%"></i></div></li>{% endfor %}
+    </ul>
+    {% else %}{{ empty('phone', 'Aucun appel enregistré') }}{% endif %}
+  </section>
 </div>
 {% endblock %}

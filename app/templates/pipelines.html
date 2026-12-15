@@ -1,34 +1,53 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty, head %}
+{% block title %}Recherche de nuit · Numeris Prospection{% endblock %}
 {% block content %}
-<h1>Recherche automatique</h1>
-<p class="muted">Chaque pipeline décrit, avec des nœuds, où l'IA cherche, comment elle filtre et comment elle note les entreprises. Le PC de la Numeris exécute chaque nuit les pipelines actifs.</p>
-<div class="grid g2">
-  <div class="card">
-    <h2>Pipelines</h2>
-    <table>
-      <tr><th>Nom</th><th>État</th><th>Modifié</th></tr>
-      {% for p in rows %}
-      <tr><td><a href="/pipelines/{{ p.id }}"><b>{{ p.name }}</b></a><br><span class="muted">{{ p.description or '' }}</span></td>
-        <td>{% if p.active %}<span class="pill gagne">Actif la nuit</span>{% else %}<span class="pill a_valider">Brouillon</span>{% endif %}</td>
-        <td class="muted">{{ p.updated_at|dt }}</td></tr>
-      {% else %}<tr><td colspan="3" class="empty">Aucun pipeline.</td></tr>{% endfor %}
-    </table>
+<div class="page-head">
+  <div>
+    <h1>Recherche de nuit</h1>
+    <p class="lead-text">Chaque nuit, le PC de la Numeris cherche de nouvelles entreprises en suivant les recettes ci-dessous. Le bureau peut les modifier comme un schéma, bloc par bloc.</p>
+  </div>
+</div>
+
+<div class="how">
+  <div><span class="n">1</span><div><b>Le PC cherche</b><span>Entre 22 h et 6 h, il lit les annuaires publics, les sites web et les offres d'emploi.</span></div></div>
+  <div><span class="n">2</span><div><b>L'IA trie et prépare</b><span>Elle note chaque entreprise sur 100 et écrit une fiche avec un speech.</span></div></div>
+  <div><span class="n">3</span><div><b>Tu valides le matin</b><span>Les nouvelles fiches arrivent « À valider » dans le <a href="/leads?stage=a_valider">cahier commun</a>.</span></div></div>
+</div>
+
+<div class="grid split">
+  <section class="card">
+    <div class="card-head">{{ head('flow', 'Recettes de recherche', 'Clique sur une recette pour voir ou modifier ses blocs') }}</div>
+    {% for p in rows %}
+    <a class="pipe" href="/pipelines/{{ p.id }}">
+      <span class="ic-wrap">{{ icon('flow', 20) }}</span>
+      <span class="t"><b>{{ p.name }}</b><span>{{ p.description or 'Pas de description' }}</span></span>
+      {% if p.active %}<span class="pill gagne">Active la nuit</span>{% else %}<span class="pill a_valider">En pause</span>{% endif %}
+      {{ icon('chevron', 18, 'chev') }}
+    </a>
+    {% else %}{{ empty('flow', 'Aucune recette', 'Crée une première recette pour que le PC sache où chercher.') }}{% endfor %}
     {% if user.role == 'bureau' %}
-    <form method="post" action="/pipelines/new" class="row" style="margin-top:12px">
-      <div><input name="name" placeholder="Nom du nouveau pipeline" required></div>
-      <div class="shrink"><button>Créer</button></div>
+    <form method="post" action="/pipelines/new" class="row mt">
+      <div><label for="pname" class="m0" style="margin-bottom:6px">Nouvelle recette</label><input id="pname" name="name" placeholder="Ex : Cabinets d'avocats Paris" required></div>
+      <div class="shrink"><button>{{ icon('plus', 16) }} Créer</button></div>
     </form>
     {% endif %}
-  </div>
-  <div class="card">
-    <h2>Dernières exécutions</h2>
-    <table>
-      <tr><th>Date (UTC)</th><th>Pipeline</th><th>Résultat</th></tr>
+  </section>
+
+  <section class="card">
+    <div class="card-head">{{ head('moon', 'Dernières nuits') }}</div>
+    {% if runs %}
+    <ul class="runs">
       {% for r in runs %}
-      <tr><td><a href="/runs/{{ r.id }}">{{ r.started_at|dt }}</a></td><td>{{ r.pname or 'supprimé' }}</td>
-        <td>{% if r.status == 'ok' %}{{ r.created }} nouvelles, {{ r.updated }} mises à jour{% else %}<span class="pill perdu">{{ r.status }}</span>{% endif %}</td></tr>
-      {% else %}<tr><td colspan="3" class="empty">Le PC de nuit n'a encore rien envoyé.</td></tr>{% endfor %}
-    </table>
-  </div>
+      <li><a href="/runs/{{ r.id }}">
+        <span class="ok-dot {{ '' if r.status == 'ok' else 'err' }}"></span>
+        <span class="t"><b>{{ r.started_at|dt|capitalize }}</b>
+          <span>{% if r.status == 'ok' %}{{ r.created }} nouvelle{{ 's' if r.created != 1 }}, {{ r.updated }} mise{{ 's' if r.updated != 1 }} à jour{% else %}Problème : {{ r.status }}{% endif %} · {{ r.pname or 'recette supprimée' }}</span></span>
+        {{ icon('chevron', 18, 'chev') }}
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ empty('moon', 'Le PC n\'a encore rien envoyé', 'Après sa première nuit, le compte rendu apparaîtra ici.') }}{% endif %}
+  </section>
 </div>
 {% endblock %}

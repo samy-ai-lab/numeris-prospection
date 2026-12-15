@@ -1,35 +1,39 @@
 {% extends "base.html" %}
-{% block title %}{{ p.name }} · éditeur{% endblock %}
+{% block title %}{{ p.name }} · recette de recherche{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="/static/vendor/drawflow.min.css">
-<link rel="stylesheet" href="/static/editor.css">
+<link rel="stylesheet" href="/static/editor.css?v=2">
 {% endblock %}
 {% block mainclass %}wide{% endblock %}
+{% block shellclass %}compact{% endblock %}
 {% block content %}
 <div id="ed-data" hidden data-catalog="{{ catalog }}" data-fields="{{ fields }}" data-operators="{{ operators }}"
      data-drawflow="{{ p.drawflow or '{}' }}" data-pid="{{ p.id }}" data-readonly="{{ 0 if user.role == 'bureau' else 1 }}"></div>
 <div class="ed-top">
-  <input id="ed-name" value="{{ p.name }}" placeholder="Nom du pipeline">
-  <input id="ed-desc" value="{{ p.description or '' }}" placeholder="Description (à quoi sert ce pipeline)">
-  <label class="ed-check"><input type="checkbox" id="ed-active" {{ 'checked' if p.active }}> Actif la nuit</label>
+  <a class="icon-btn" href="/pipelines" title="Retour à la recherche de nuit" aria-label="Retour">{{ icon('arrow-left') }}</a>
+  <div class="ed-names">
+    <input id="ed-name" value="{{ p.name }}" placeholder="Nom de la recette" aria-label="Nom de la recette">
+    <input id="ed-desc" value="{{ p.description or '' }}" placeholder="À quoi sert cette recette ?" aria-label="Description">
+  </div>
+  <label class="ed-switch"><input type="checkbox" id="ed-active" {{ 'checked' if p.active }}><span class="sw" aria-hidden="true"></span> Active la nuit</label>
   {% if user.role == 'bureau' %}
-  <button class="light" id="ed-preview">Tester sur 10 entreprises</button>
-  <button id="ed-save">Enregistrer</button>
-  {% else %}<span class="muted">Lecture seule (seul le bureau modifie les pipelines)</span>{% endif %}
+  <button class="light" id="ed-preview">{{ icon('play', 14) }} Tester sur 10 entreprises</button>
+  <button id="ed-save">{{ icon('check', 16) }} Enregistrer</button>
+  {% else %}<span class="pill a_valider plain">Lecture seule : seul le bureau modifie les recettes</span>{% endif %}
 </div>
-<div id="ed-msg"></div>
+<div class="ed-mobile alert info">{{ icon('info') }}<div>L'éditeur de recettes est fait pour un ordinateur. Sur téléphone, tu peux seulement regarder.</div></div>
 <div class="ed-wrap">
-  <aside class="ed-palette" id="ed-palette">
-    <p class="muted">Cliquez sur un nœud pour l'ajouter, puis reliez les points de sortie (à droite) aux entrées (à gauche).</p>
+  <aside class="ed-palette" id="ed-palette" aria-label="Blocs disponibles">
+    <p class="ed-intro">Clique sur un bloc pour l'ajouter, puis relie le rond de droite d'un bloc au rond de gauche du suivant.</p>
   </aside>
-  <div id="drawflow"></div>
-  <aside class="ed-panel" id="ed-panel">
-    <div class="muted">Sélectionnez un nœud pour régler ses paramètres.</div>
+  <div id="drawflow"><div id="ed-msg" aria-live="polite"></div></div>
+  <aside class="ed-panel" id="ed-panel" aria-label="Réglages du bloc">
+    <div class="ed-empty">{{ icon('flow', 28) }}<p>Clique sur un bloc du schéma pour voir et régler ce qu'il fait.</p></div>
   </aside>
 </div>
 <div class="ed-results" id="ed-results" hidden></div>
 {% endblock %}
 {% block scripts %}
 <script src="/static/vendor/drawflow.min.js"></script>
-<script src="/static/editor.js"></script>
+<script src="/static/editor.js?v=2"></script>
 {% endblock %}

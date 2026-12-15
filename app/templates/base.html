@@ -2,29 +2,63 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0025AA">
   <title>{% block title %}Numeris Prospection{% endblock %}</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="preload" href="/static/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/app.css?v=2">
   {% block head %}{% endblock %}
 </head>
 <body>
 {% if user %}
-<header class="top">
-  <a class="logo" href="/">NUMERIS · Prospection</a>
-  <nav>
-    <a href="/" class="{{ 'on' if path == '/' }}">Ma journée</a>
-    <a href="/leads" class="{{ 'on' if path.startswith('/leads') }}">Cahier commun</a>
-    <a href="/pipelines" class="{{ 'on' if path.startswith('/pipelines') or path.startswith('/runs') }}">Recherche automatique</a>
-    <a href="/learning" class="{{ 'on' if path.startswith('/learning') }}">Apprentissage</a>
-    {% if user.role == 'bureau' %}<a href="/settings" class="{{ 'on' if path.startswith('/settings') }}">Paramètres</a>{% endif %}
+{% set links = [
+  ('/', 'sun', 'Ma journée', 'Journée', nav.calls, path == '/'),
+  ('/leads', 'book', 'Cahier commun', 'Cahier', nav.a_valider, path.startswith('/leads')),
+  ('/pipelines', 'moon', 'Recherche de nuit', 'Recherche', 0, path.startswith('/pipelines') or path.startswith('/runs')),
+  ('/learning', 'sparkles', 'Ce que l\'IA apprend', 'IA', 0, path.startswith('/learning')),
+] %}
+<div class="shell {% block shellclass %}{% endblock %}">
+  <aside class="side" aria-label="Menu principal">
+    <a class="brand" href="/"><span class="brand-mark">N</span><span><b>Numeris</b><small>Prospection</small></span></a>
+    <nav>
+      {% for href, ic, label, short, n, on in links %}
+      <a class="nav-a {{ 'on' if on }}" href="{{ href }}" title="{{ label }}" {{ 'aria-current=page' if on }}>{{ icon(ic) }} <span class="lbl">{{ label }}</span>
+        {% if n %}<span class="count {{ 'hot' if href == '/' }}" title="{{ 'appels qui t\'attendent' if href == '/' else 'fiches à valider' }}">{{ n }}</span>{% endif %}</a>
+      {% endfor %}
+      {% if user.role == 'bureau' %}
+      <div class="nav-label">Bureau</div>
+      <a class="nav-a {{ 'on' if path.startswith('/settings') }}" href="/settings" title="Paramètres">{{ icon('sliders') }} <span class="lbl">Paramètres</span></a>
+      {% endif %}
+    </nav>
+    <div class="me">
+      <span class="avatar" style="--h:{{ user.name|hue }}">{{ user.name|initials }}</span>
+      <div><b>{{ user.name }}</b><small>{{ ROLES[user.role] }}</small></div>
+      <a class="icon-btn" href="/logout" title="Se déconnecter" aria-label="Se déconnecter">{{ icon('logout') }}</a>
+    </div>
+  </aside>
+
+  <header class="mob-top">
+    <a class="brand" href="/"><span class="brand-mark">N</span><span><b>Numeris</b><small>Prospection</small></span></a>
+    <div class="toolbar">
+      {% if user.role == 'bureau' %}<a class="icon-btn" href="/settings" aria-label="Paramètres">{{ icon('sliders') }}</a>{% endif %}
+      <a class="icon-btn" href="/logout" aria-label="Se déconnecter">{{ icon('logout') }}</a>
+    </div>
+  </header>
+
+  <main class="{% block mainclass %}{% endblock %}">
+  {% block content %}{% endblock %}
+  </main>
+
+  <nav class="mob-tabs" aria-label="Menu">
+    {% for href, ic, label, short, n, on in links %}
+    <a class="{{ 'on' if on }}" href="{{ href }}">{{ icon(ic, 22) }}{{ short }}{% if n %}<span class="dot">{{ n }}</span>{% endif %}</a>
+    {% endfor %}
   </nav>
-  <div class="me">{{ user.name }} ({{ ROLES[user.role] }})<a href="/logout">Se déconnecter</a></div>
-</header>
+</div>
+{% else %}
+{% block bare %}{% endblock %}
 {% endif %}
-<main class="{% block mainclass %}{% endblock %}">
-{% block content %}{% endblock %}
-</main>
 {% block scripts %}{% endblock %}
 </body>
 </html>
