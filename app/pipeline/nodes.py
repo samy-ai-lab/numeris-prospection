@@ -44,6 +44,7 @@ class Ctx:
     log: list = field(default_factory=list)
     preview: bool = False          # aperçu : limite les appels externes
     ollama_ok: bool | None = None
+    models: list | None = None     # modèles Ollama installés sur la machine
 
     def info(self, node_id: str, msg: str):
         self.log.append({"node": node_id, "level": "info", "msg": msg})
@@ -164,7 +165,7 @@ def _limit_node(items, p, ctx, nid):
 
 # ---------------------------------------------------------------- Enrichissement
 @node(type="enrich.website", label="Lire le site web", category="enrichir",
-      help="Lit les pages publiques du site (accueil, contact, équipe) : standard, email générique, présence d'un informaticien.",
+      help="Lit les pages publiques du site (accueil, contact, équipe) en respectant robots.txt : standard, email générique, présence d'un informaticien, outils utilisés.",
       params=[{"name": "max_chars", "label": "Texte gardé (caractères)", "kind": "number", "default": 6000}])
 def _website(items, p, ctx, nid):
     ok = 0
@@ -172,7 +173,10 @@ def _website(items, p, ctx, nid):
         if not it.get("website"):
             continue
         try:
-            info = website.analyze(it["website"], p.get("max_chars", 6000))
+            info = website.analyze(it["website"], p.get("max_chars", 6000), pause=0 if ctx.preview else None)
+            if info.get("robots_blocked"):
+                it.setdefault("errors", []).append("site : lecture refusée par robots.txt")
+                continue
             for k, v in info.items():
                 if v is not None and not (k in ("phone", "generic_email") and it.get(k)):
                     it[k] = v
@@ -180,6 +184,28 @@ def _website(items, p, ctx, nid):
         except Exception as e:  # un site injoignable ne bloque pas la nuit
             it.setdefault("errors", []).append(f"site : {e.__class__.__name__}")
     ctx.info(nid, f"{ok} sites lus sur {len(items)} entreprises")
+    return {"suite": items}
+
+
+@node(type="enrich.find_website", label="Trouver le site web", category="enrichir",
+      help="Pour les entreprises sans site connu : essaie les adresses les plus probables (nom.fr, nom.com) et garde le site seulement s'il affiche le SIREN ou le nom de l'entreprise. Gratuit.",
+      params=[{"name": "max", "label": "Entreprises à essayer au maximum", "kind": "number", "default": 60}])
+def _find_website(items, p, ctx, nid):
+    tried = found = 0
+    for it in items:
+        if it.get("website") or tried >= _limit(ctx, p.get("max", 60)):
+            continue
+        tried += 1
+        try:
+            url = website.find_site(it.get("name") or "", it.get("siren"))
+        except Exception as e:
+            it.setdefault("errors", []).append(f"recherche du site : {e.__class__.__name__}")
+            continue
+        if url:
+            it["website"] = url
+            it["website_found_by"] = "devinette vérifiée"
+            found += 1
+    ctx.info(nid, f"{found} sites trouvés sur {tried} essais")
     return {"suite": items}
 
 
@@ -288,10 +314,22 @@ def _lessons_block(ctx: Ctx) -> str:
     return ("\nCe que nous apprennent nos appels récents :\n" + "\n".join(f"- {x}" for x in ls[:8]) + "\n") if ls else ""
 
 
+def _pick_model(ctx: Ctx, nid: str, wanted: str | None) -> str:
+    """Modèle du nœud s'il est installé sur la machine, sinon celui choisi dans Connexions."""
+    if ctx.models is None:
+        ctx.models = [m["name"] for m in ollama.models()]
+    chosen = ollama.model(wanted)
+    if wanted and ctx.models and chosen not in ctx.models and f"{chosen}:latest" not in ctx.models:
+        fallback = ollama.model(None)
+        ctx.warn(nid, f"Modèle {chosen} absent de cette machine : utilisation de {fallback}.")
+        return fallback
+    return chosen
+
+
 @node(type="ai.qualify", label="IA : qualifier et préparer le speech", category="ia",
       help="L'IA locale (Ollama) lit les informations, estime la pertinence, devine s'il y a un informaticien et écrit un speech court. Elle s'appuie sur nos clients signés et les retours d'appels.",
       params=[
-          {"name": "model", "label": "Modèle Ollama", "kind": "text", "default": "qwen2.5:14b"},
+          {"name": "model", "label": "Modèle (vide : celui choisi dans Connexions)", "kind": "text", "default": ""},
           {"name": "instructions", "label": "Consignes pour l'IA", "kind": "textarea", "default": DEFAULT_QUALIFY},
           {"name": "use_learning", "label": "Utiliser nos clients signés et retours d'appels", "kind": "bool", "default": True},
       ])
@@ -301,6 +339,7 @@ def _ai_qualify(items, p, ctx, nid):
     if not ctx.ollama_ok:
         ctx.warn(nid, "Ollama injoignable : étape IA ignorée (les fiches restent à valider).")
         return {"suite": items}
+    model_name = _pick_model(ctx, nid, p.get("model"))
     learn = (_examples_block(ctx) + _lessons_block(ctx)) if p.get("use_learning", True) else ""
     done = 0
     for it in items:
@@ -315,7 +354,7 @@ def _ai_qualify(items, p, ctx, nid):
             "sensibilisation sécurité), speech (3 phrases, vouvoiement), objection (1 phrase et la réponse)."
         )
         try:
-            it["ai"] = ollama.generate_json(p.get("model", "qwen2.5:14b"), prompt)
+            it["ai"] = ollama.generate_json(model_name, prompt)
             done += 1
         except Exception as e:
             it.setdefault("errors", []).append(f"ia : {e.__class__.__name__}")
@@ -325,7 +364,7 @@ def _ai_qualify(items, p, ctx, nid):
 
 @node(type="ai.summary", label="IA : écrire la fiche résumé", category="ia",
       help="Rédige la fiche résumé Markdown (environ 300 mots) que l'équipe et l'IA liront ensuite.",
-      params=[{"name": "model", "label": "Modèle Ollama", "kind": "text", "default": "qwen2.5:14b"}])
+      params=[{"name": "model", "label": "Modèle (vide : celui choisi dans Connexions)", "kind": "text", "default": ""}])
 def _ai_summary(items, p, ctx, nid):
     for it in items:
         it["summary_md"] = render_summary(it)

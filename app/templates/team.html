@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, empty, head %}
+{% block title %}Équipe · Numeris Prospection{% endblock %}
+{% block content %}
+{% set maxd = (days|map(attribute='n')|max) or 1 %}
+<div class="page-head">
+  <div><h1>L'équipe</h1><p class="lead-text">Qui appelle, ce que ça donne, et ce qui est signé.</p></div>
+  <div class="seg" role="tablist">
+    {% for k, l in [('semaine', 'Cette semaine'), ('mois', 'Ce mois-ci'), ('30j', '30 jours')] %}
+    <a href="?periode={{ k }}" class="{{ 'on' if periode == k }}" role="tab" {{ 'aria-selected=true' if periode == k }}>{{ l }}</a>{% endfor %}
+  </div>
+</div>
+
+<div class="stats five">
+  <div class="stat s-appeler"><span class="ic-wrap">{{ icon('phone') }}</span><div><b>{{ totals.calls }}</b><span>appels</span></div></div>
+  <div class="stat s-rappel"><span class="ic-wrap">{{ icon('clock') }}</span><div><b>{{ (totals.secs // 3600) }} h {{ '%02d'|format((totals.secs % 3600) // 60) }}</b><span>au téléphone</span></div></div>
+  <div class="stat s-interesse"><span class="ic-wrap">{{ icon('thumb-up') }}</span><div><b>{{ totals.hot }}</b><span>intéressées</span></div></div>
+  <div class="stat s-transmis"><span class="ic-wrap">{{ icon('send') }}</span><div><b>{{ totals.sent }}</b><span>transmises</span></div></div>
+  <div class="stat s-gagne"><span class="ic-wrap">{{ icon('award') }}</span><div><b>{{ totals.won }}</b><span>signées{% if totals.amount %} · {{ totals.amount|money }}{% endif %}</span></div></div>
+</div>
+
+<div class="grid split">
+  <section class="card flush">
+    <div class="card-head pad">{{ head('users', 'Par membre', 'Objectif : ' ~ goal ~ ' appels par semaine') }}</div>
+    {% set active = rows|selectattr('calls')|list %}
+    {% if rows %}
+    <ul class="people">
+      {% for r in rows %}
+      {% set pct = [((r.calls / goal) * 100)|round|int, 100]|min if periode == 'semaine' else none %}
+      <li class="{{ 'idle' if not (r.calls or r.sent or r.won) }}">
+        {{ avatar(r.name) }}
+        <div class="p-main">
+          <div class="p-name"><b>{{ r.name }}</b><span class="muted">{{ ROLES[r.role] }}</span></div>
+          {% if pct is not none %}<div class="bar {{ 'vert' if pct >= 100 }}"><i style="width:{{ pct }}%"></i></div>{% endif %}
+        </div>
+        <div class="p-nums">
+          <span title="Appels"><b>{{ r.calls }}</b>{{ icon('phone', 13) }}</span>
+          <span title="Intéressées"><b>{{ r.hot }}</b>{{ icon('thumb-up', 13) }}</span>
+          <span title="Transmises"><b>{{ r.sent }}</b>{{ icon('send', 13) }}</span>
+          <span title="Signées (chargé)"><b>{{ r.won }}</b>{{ icon('award', 13) }}</span>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ empty('users', 'Personne pour l\'instant') }}{% endif %}
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head">{{ head('trend', 'Appels par jour', '14 derniers jours') }}</div>
+      <div class="spark" role="img" aria-label="Nombre d'appels par jour sur 14 jours">
+        {% for d in days %}<div class="col" title="{{ d.d|day }} : {{ d.n }} appel{{ 's' if d.n > 1 }}"><i style="height:{{ [(d.n / maxd * 100)|round|int, 3]|max }}%" class="{{ 'zero' if not d.n }}"></i><span>{{ d.d[8:10] }}</span></div>{% endfor %}
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head">{{ head('layers', 'Le cahier en ce moment') }}</div>
+      {% set totalp = pipeline.values()|sum or 1 %}
+      <ul class="funnel">
+        {% for k, l in STAGES if k not in ('oppose',) %}
+        <li><span class="pill plain {{ k }}">{{ l }}</span><div class="bar"><i class="s-{{ k }}" style="width:{{ ((pipeline.get(k, 0) / totalp) * 100)|round|int }}%"></i></div><b>{{ pipeline.get(k, 0) }}</b></li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -2,23 +2,63 @@
 {% block title %}Ajouter une entreprise · Numeris Prospection{% endblock %}
 {% block mainclass %}narrow{% endblock %}
 {% block content %}
-<a class="back" href="/leads">{{ icon('arrow-left', 16) }} Cahier commun</a>
 <div class="page-head"><div>
   <h1>Ajouter une entreprise</h1>
-  <p class="lead-text">Une entreprise repérée par toi (bouche-à-oreille, salon, réseau ISEP). Elle arrivera « À valider » dans le cahier commun.</p>
+  <p class="lead-text">Repérée sur le terrain, au téléphone ou par le réseau ISEP. Trente secondes suffisent : le reste se complète plus tard.</p>
 </div></div>
-<form class="card" method="post" action="/leads/new">
-  <label for="n-name" style="margin-top:0">Nom de l'entreprise</label><input id="n-name" name="name" required autofocus>
-  <div class="row">
-    <div><label for="n-siren">SIREN <span class="hint">9 chiffres, optionnel</span></label><input id="n-siren" name="siren" pattern="[0-9]{9}" inputmode="numeric"></div>
-    <div><label for="n-city">Ville</label><input id="n-city" name="city"></div>
+
+<form method="post" action="/leads/new" class="quick-add" data-result-form>
+  <section class="card">
+    <div class="step-title"><span class="n">1</span><b>L'entreprise</b></div>
+    <label for="n-name" class="first">Nom</label>
+    <input id="n-name" name="name" required autocomplete="organization" placeholder="Ex : Cabinet Martin Expertise" enterkeyhint="next">
+    <div class="row">
+      <div><label for="n-phone">Standard</label><input id="n-phone" name="phone" type="tel" autocomplete="tel" placeholder="01 23 45 67 89" enterkeyhint="next"></div>
+      <div><label for="n-city">Ville</label><input id="n-city" name="city" autocomplete="address-level2" placeholder="Paris 15e" enterkeyhint="next"></div>
+    </div>
+    <details class="fold"><summary>{{ icon('plus', 16) }} SIREN, site web</summary>
+      <div class="row">
+        <div><label for="n-siren">SIREN <span class="hint">9 chiffres</span></label><input id="n-siren" name="siren" pattern="[0-9 ]{9,11}" inputmode="numeric"></div>
+        <div><label for="n-web">Site web</label><input id="n-web" name="website" inputmode="url" placeholder="www.exemple.fr"></div>
+      </div>
+    </details>
+  </section>
+
+  <section class="card">
+    <div class="step-title"><span class="n">2</span><b>La personne</b><span class="muted">optionnel</span></div>
+    <div class="row">
+      <div><label for="n-contact" class="first">Nom</label><input id="n-contact" name="contact_name" autocomplete="off" placeholder="Ex : Mme Durand"></div>
+      <div><label for="n-role" class="first">Fonction</label><input id="n-role" name="contact_role" placeholder="Ex : gérante" list="roles"></div>
+    </div>
+    <datalist id="roles"><option value="Gérant(e)"><option value="Dirigeant(e)"><option value="Office manager"><option value="Assistant(e) de direction"><option value="Responsable administratif"><option value="Expert-comptable associé"></datalist>
+  </section>
+
+  <section class="card">
+    <div class="step-title"><span class="n">3</span><b>Tu les as déjà appelés ?</b></div>
+    <fieldset class="results small">
+      <legend class="sr-only">Résultat de l'appel</legend>
+      <label class="r-none"><input type="radio" name="result" value="" checked><span class="opt">{{ icon('x', 20) }}<span>Pas encore</span></span></label>
+      {% for k, l in RESULTS if k != 'oppose' %}
+      <label class="r-{{ k }}"><input type="radio" name="result" value="{{ k }}"><span class="opt">{{ icon(RESULT_ICONS[k], 20) }}<span>{{ l }}</span></span></label>
+      {% endfor %}
+    </fieldset>
+    <div class="reveal" data-show-for="injoignable rappeler" hidden>
+      <label for="n-next">Quand rappeler ?</label>
+      <div class="chips quick">{% for ch in chips %}<button type="button" class="chip-btn" data-set="#n-next" data-value="{{ ch.value }}">{{ ch.label }}</button>{% endfor %}</div>
+      <input id="n-next" type="datetime-local" name="next_at" class="mt-s">
+    </div>
+    <label for="n-note">Notes</label>
+    <textarea id="n-note" name="note" rows="3" placeholder="Ce que tu sais : besoin, parc informatique, prestataire actuel…"></textarea>
+    <label for="n-src">D'où vient cette entreprise ? <span class="hint">Obligatoire pour le RGPD</span></label>
+    <select id="n-src" name="source" required>
+      <option>Saisie manuelle</option><option>Réseau ISEP</option><option>Bouche-à-oreille</option><option>Salon ou événement</option>
+      <option>Repérée en prospection terrain</option><option>Site web de l'entreprise</option><option>Recommandation d'un client</option>
+    </select>
+    <label class="check mt"><input type="checkbox" name="is_former_client" value="1"> C'est un ancien client de la Numeris</label>
+  </section>
+
+  <div class="sticky-submit">
+    <button class="big block" data-submit-label='{"": "Ajouter au cahier", "interesse": "Ajouter et transmettre"}'>{{ icon('plus', 18) }}<span>Ajouter au cahier</span></button>
   </div>
-  <div class="row">
-    <div><label for="n-phone">Standard</label><input id="n-phone" name="phone" type="tel"></div>
-    <div><label for="n-web">Site web</label><input id="n-web" name="website" placeholder="www.exemple.fr"></div>
-  </div>
-  <label for="n-src">D'où vient cette entreprise ? <span class="hint">Obligatoire pour le RGPD</span></label><input id="n-src" name="source" value="Saisie manuelle" required>
-  <label class="check mt"><input type="checkbox" name="is_former_client" value="1"> C'est un ancien client <span class="hint" style="margin:0">(l'IA s'en sert pour trouver des entreprises similaires)</span></label>
-  <div class="form-actions"><button>{{ icon('plus', 16) }} Ajouter au cahier</button><a class="btn ghost" href="/leads">Annuler</a></div>
 </form>
 {% endblock %}

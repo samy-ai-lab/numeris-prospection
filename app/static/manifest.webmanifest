@@ -1,0 +1,13 @@
+{
+  "name": "Numeris Prospection",
+  "short_name": "Numeris",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f3ef",
+  "theme_color": "#0a1a5c",
+  "lang": "fr",
+  "icons": [
+    {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

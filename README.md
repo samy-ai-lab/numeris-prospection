@@ -1,11 +1,11 @@
-# Numeris Prospection (V1)
+# Numeris Prospection (V1.1)
 
 Outil interne de démarchage de la Numeris : l'IA cherche des entreprises la nuit, le bureau règle la recherche avec des nœuds (comme n8n), les démarcheurs appellent depuis l'appli et transmettent en un clic au chargé de contrat. L'outil apprend de nos anciens clients, des missions signées, des refus et des notes d'appel.
 
 ```
- PC Numeris (22h-6h)                         Serveur (appli web + base)
+ PC de nuit (perso ou Numeris)               Serveur (appli web + base)
  ┌──────────────────────────┐   API + clé   ┌───────────────────────────────┐
- │ worker/run_nightly.py    │ ────────────▶ │ FastAPI + SQLite              │
+ │ python -m worker (veille)│ ────────────▶ │ FastAPI + PostgreSQL (Vercel) │
  │  • exécute les pipelines │ ◀──────────── │  • cahier commun, appels      │
  │  • Ollama (IA locale)    │  pipelines,   │  • éditeur de nœuds           │
  │  • lit les sites publics │  références   │  • apprentissage, RGPD        │
@@ -13,6 +13,13 @@ Outil interne de démarchage de la Numeris : l'IA cherche des entreprises la nui
 ```
 
 Le PC ne touche jamais la base : il demande le travail à l'appli et lui renvoie les résultats.
+
+## Au quotidien
+
+- **Démarcheurs** (téléphone ou ordinateur) : bouton **Appeler** (au centre en bas sur téléphone) : la fiche s'ouvre avec le numéro, le speech et le chrono ; on note le résultat et l'appli passe à l'entreprise suivante. Rappel en un geste (Demain 10 h, Lundi…), transmission au chargé directement depuis « Intéressé ». **Ajouter** : saisie rapide d'une entreprise repérée, avec l'appel déjà passé.
+- **Bureau** : **À valider** (une fiche à la fois, touches G / E / P), **Équipe** (appels, intéressées, transmises, signées), **Connexions** (clés, PC de nuit, lancement à distance), **Paramètres** (membres, grille de prix, objectif de la semaine).
+- **Chargés de contrat** : les entreprises transmises arrivent sur « Ma journée » ; à la signature, on note la mission et le montant.
+- Sur téléphone : menu du navigateur > « Ajouter à l'écran d'accueil » pour l'ouvrir comme une appli.
 
 ## 1. Mettre l'appli en ligne sur Vercel (V1)
 
@@ -58,19 +65,32 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 | `NUMERIS_WORKER_KEY` | clé du PC de nuit | générée, visible dans Paramètres |
 | `NUMERIS_SETUP_CODE` | code exigé pour créer le premier compte | aucun |
 
-## 2. Préparer le PC de nuit (Windows, RTX 5070)
+## 2. Installer le PC de nuit (Windows, Mac ou Linux)
 
-1. Installer Python 3.11+, puis dans le dossier du projet : `python -m venv .venv`, `.venv\Scripts\activate`, `pip install -r requirements.txt`.
-2. Installer Ollama (ollama.com) puis télécharger le modèle : `ollama pull qwen2.5:14b` (environ 9 Go, tient dans les 12 Go de la carte). Le modèle se change dans chaque nœud IA.
-3. Copier `worker/.env.example` en `worker/.env` et remplir `NUMERIS_URL` (l'adresse Vercel, `https://…vercel.app`) et `NUMERIS_WORKER_KEY` (la même valeur que sur Vercel).
-4. Tester à la main : `python -m worker.run_nightly`. Le journal est dans `worker/nuit.log` et dans l'appli (Recherche automatique > Dernières exécutions).
-5. Programmer la nuit (invite de commandes en administrateur) :
-   ```
-   schtasks /create /tn "Numeris nuit" /tr "C:\chemin\vers\projet\worker\nuit.bat" /sc daily /st 22:00
-   ```
-   Le script s'arrête de lui-même à 6h (`--until 06:00`).
+N'importe quel ordinateur convient pour les premiers essais (ton PC perso pendant les vacances, puis le PC Numeris). Tout se pilote depuis l'appli, page **Connexions**.
 
-Options : `--only recherche` ou `--only fiches`.
+1. Installer **Ollama** (ollama.com/download) et **Python 3.11+** (python.org ; sur Windows, cocher « Add Python to PATH »).
+2. Récupérer le dossier du projet (git clone ou zip) et ouvrir un terminal dedans.
+3. Dans l'appli, page Connexions, copier la commande d'installation et la lancer :
+   ```
+   python -m worker.setup --url https://numeris-prospection.vercel.app --key LA-CLE
+   ```
+   Ou double-cliquer sur `worker\installer-windows.bat` (Windows) / lancer `sh worker/installer-mac-linux.sh` (Mac, Linux) : ils créent l'environnement Python puis lancent l'assistant.
+   L'assistant détecte la mémoire et la carte graphique, conseille un modèle, le télécharge, fait un essai de vitesse, écrit `worker/.env` puis lance le mode veille.
+4. Laisser tourner `python -m worker` (mode veille). Le PC envoie un signal chaque minute : l'appli l'affiche « en ligne », lance la recherche toute seule aux heures de nuit réglées dans Connexions, et répond au bouton **Lancer maintenant**.
+5. Démarrage automatique sur Windows : Planificateur de tâches > Créer une tâche > déclencheur « À l'ouverture de session » > action `worker\nuit.bat`.
+
+Modèles conseillés (famille qwen2.5, la plus fiable pour répondre en JSON) :
+
+| Machine | Modèle |
+|---|---|
+| Carte graphique 12 Go et plus, ou Mac 32 Go | `qwen2.5:14b` (9 Go) |
+| Carte graphique 8 Go, ou Mac 16 Go | `qwen2.5:7b` (4,7 Go) |
+| Sans carte graphique, 8 à 16 Go de RAM | `qwen2.5:3b` (1,9 Go) |
+
+Le modèle se choisit dans Connexions ; un nœud IA peut en forcer un autre (si la machine ne l'a pas, le modèle de Connexions est utilisé et le journal le signale).
+
+Autres commandes : `python -m worker.run_nightly` (une passe puis arrêt), `--only recherche`, `--only fiches`, `--until 06:00`, `--check` (vérifie appli, clé, Ollama et modèle).
 
 ## 3. Régler la recherche avec les nœuds
 
@@ -103,32 +123,39 @@ Rien de personnel n'est donné à l'IA pour apprendre : seulement secteurs, tail
 - **Conservation** : purge des contacts sans échange depuis 3 ans (Paramètres). La date retenue est le dernier échange réel, pas la dernière mise à jour.
 - Pas de LinkedIn automatisé, pas de bases de mobiles nominatifs.
 
-## 6. Sources de données
+## 6. Sources de données (page Connexions)
 
-| Source | Clé | État |
+Les clés se collent dans l'appli, page **Connexions** (bureau seulement) : elles sont chiffrées en base (clé dérivée de `NUMERIS_SECRET`) et envoyées au PC avec le travail. Chaque source a un bouton **Tester**. Les variables d'environnement restent possibles en secours.
+
+| Source | Clé | Prix |
 |---|---|---|
-| API Recherche d'entreprises (SIRENE, dirigeants) | aucune | branchée |
-| BODACC (annonces légales) | aucune | branchée |
-| Sites web publics des entreprises | aucune | branchée (pages accueil, contact, équipe) |
-| Offres d'emploi France Travail | `FT_CLIENT_ID`, `FT_CLIENT_SECRET` (francetravail.io) | branchée, nœud ignoré sans clé |
-| Google Places (standard, site, note) | `GOOGLE_PLACES_KEY` (payant au-delà du quota gratuit) | branchée, nœud ignoré sans clé |
+| Annuaire des entreprises (SIRENE, dirigeants) | aucune | gratuit |
+| BODACC (annonces légales) | aucune | gratuit |
+| Lecture des sites web (accueil, contact, équipe, mentions légales) | aucune, respecte robots.txt | gratuit |
+| Trouver le site web (nom.fr / nom.com vérifié par SIREN ou nom) | aucune | gratuit |
+| Offres d'emploi France Travail | identifiant + clé secrète (francetravail.io) | gratuit |
+| Google Places (standard, site, note) | clé d'API (Google Cloud, Places API New) | 1 000 recherches gratuites par mois, puis payant |
 
-Ces connecteurs ont été testés avec des réponses simulées. Le premier vrai passage se fera sur le PC : vérifier le journal de la première nuit, surtout BODACC et France Travail.
+Premier vrai passage à surveiller dans le journal (Recherche de nuit > dernière exécution), surtout BODACC et France Travail.
 
 ## 7. Pour la DSI
 
 ```
 app/
-  main.py           routes web et API du PC
-  db.py             schéma, SQLite en local
+  main.py           point d'entrée (Vercel), page de diagnostic
+  web.py            routes web et API du PC (jobs, résultats, fiches, signal du PC)
+  connections.py    page Connexions : catalogue, chiffrement des clés, tests
+  ui.py             dates en heure de Paris, icônes, raccourcis de rappel
+  db.py             schéma et migrations, SQLite en local
   pg.py             adaptation PostgreSQL (Neon sur Vercel)
   services.py       ingestion des résultats, appels, fiches résumé
   learning.py       statistiques, points proposés, leçons pour l'IA
   pipeline/         moteur (engine.py), nœuds (nodes.py), conditions
   connectors/       SIRENE, BODACC, France Travail, Places, sites web, Ollama
   templates/ static/  écrans (Jinja2), éditeur (Drawflow, licence MIT, inclus)
-worker/run_nightly.py  travail de nuit
-tests/              53 tests (pytest), aucun appel réseau réel
+worker/             PC de nuit : run_nightly.py (passe, veille, --check), setup.py (assistant),
+                    machine.py (mémoire, carte graphique), installeurs Windows et Mac/Linux
+tests/              74 tests (pytest), aucun appel réseau réel
 vercel.json         région Paris, durée max 120 s
 ```
 

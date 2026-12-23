@@ -14,7 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import db, learning, services, ui
+from . import connections, db, learning, services, ui
+from .connectors import config as conn_config
 from .auth import ROLES, check_password, hash_password
 from .markdown import render as md_render
 from .pipeline import engine
@@ -48,6 +49,52 @@ ui.register(templates.env)
 
 def worker_key() -> str:
     return os.environ.get("NUMERIS_WORKER_KEY") or db.get_setting(conn, "worker_key")
+
+
+def apply_connections() -> dict:
+    """Charge les clés de la page Connexions dans les connecteurs (aperçus et tests côté serveur)."""
+    vals = connections.values(conn)
+    conn_config.set_values(vals)
+    return vals
+
+
+apply_connections()
+
+ONLINE_AFTER = 180  # secondes sans nouvelles avant de considérer le PC hors ligne
+
+
+def worker_state() -> dict:
+    st = db.get_setting(conn, "worker_status") or {}
+    seen = st.get("seen_at")
+    age = (datetime.now() - datetime.fromisoformat(seen)).total_seconds() if seen else None
+    st["online"] = age is not None and age < ONLINE_AFTER and st.get("state") != "arrete"
+    st["age_s"] = age
+    st["run_request"] = db.get_setting(conn, "run_request")
+    return st
+
+
+def night_settings() -> dict:
+    return {"enabled": True, "start": "22:00", "end": "06:00", **(db.get_setting(conn, "night") or {})}
+
+
+def weekly_goal() -> int:
+    return int(db.get_setting(conn, "weekly_goal") or 30)
+
+
+def monday() -> str:
+    d = date.today()
+    return (d - timedelta(days=d.weekday())).isoformat()
+
+
+def call_queue(user, exclude: int | None = None, limit: int = 30):
+    """Ma file d'appels : rappels arrivés à échéance d'abord, puis les meilleures notes."""
+    today = date.today().isoformat()
+    return conn.execute(
+        "SELECT * FROM companies WHERE ((stage='a_appeler' AND (owner_id=? OR owner_id IS NULL))"
+        " OR (stage='rappel' AND owner_id=? AND substr(next_action_at,1,10)<=?)) AND id<>?"
+        " ORDER BY CASE WHEN stage='rappel' THEN 0 ELSE 1 END, next_action_at IS NULL, next_action_at, score DESC NULLS LAST, id LIMIT ?",
+        (user["id"], user["id"], today, exclude or 0, limit),
+    ).fetchall()
 
 
 # ------------------------------------------------------------------ utilisateurs
@@ -89,8 +136,13 @@ def nav_counts(user) -> dict:
 
 
 def render(request, name, user, **ctx):
-    return templates.TemplateResponse(request, name, {"user": user, "path": request.url.path,
+    flash = request.session.pop("flash", None)
+    return templates.TemplateResponse(request, name, {"user": user, "path": request.url.path, "flash": flash,
                                                       "nav": nav_counts(user), **ctx})
+
+
+def flash(request, text: str, kind: str = "ok", celebrate: bool = False):
+    request.session["flash"] = {"text": text, "kind": kind, "celebrate": celebrate}
 
 
 @app.get("/setup", response_class=HTMLResponse)
@@ -147,11 +199,13 @@ def logout(request: Request):
 def home(request: Request, user=Depends(current_user)):
     counts = {r["stage"]: r["n"] for r in conn.execute("SELECT stage, COUNT(*) n FROM companies GROUP BY stage")}
     today = date.today().isoformat()
-    mine = conn.execute(
-        "SELECT * FROM companies WHERE ((stage='a_appeler' AND (owner_id=? OR owner_id IS NULL))"
-        " OR (stage='rappel' AND owner_id=? AND substr(next_action_at,1,10)<=?)) ORDER BY next_action_at IS NULL, next_action_at, score DESC LIMIT 30",
-        (user["id"], user["id"], today),
-    ).fetchall()
+    mine = call_queue(user)
+    upcoming = conn.execute(
+        "SELECT * FROM companies WHERE stage='rappel' AND owner_id=? AND substr(next_action_at,1,10)>? ORDER BY next_action_at LIMIT 6",
+        (user["id"], today)).fetchall()
+    my_week = conn.execute(
+        "SELECT COUNT(*) n, SUM(CASE WHEN result='interesse' THEN 1 ELSE 0 END) hot FROM interactions"
+        " WHERE kind='appel' AND user_id=? AND created_at>=?", (user["id"], monday())).fetchone()
     transmitted = conn.execute(
         "SELECT * FROM companies WHERE stage='transmis' AND charge_id=? ORDER BY updated_at DESC", (user["id"],)
     ).fetchall()
@@ -165,7 +219,8 @@ def home(request: Request, user=Depends(current_user)):
     ).fetchall()
     last_run = conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
     return render(request, "home.html", user, counts=counts, mine=mine, transmitted=transmitted, week=week,
-                  recent=recent, last_run=last_run)
+                  recent=recent, last_run=last_run, upcoming=upcoming, my_week=my_week, goal=weekly_goal(),
+                  worker=worker_state() if user["role"] == "bureau" else None)
 
 
 # ------------------------------------------------------------------ entreprises
@@ -215,21 +270,87 @@ def get_company(cid: int):
 
 @app.get("/leads/new", response_class=HTMLResponse)
 def lead_new_form(request: Request, user=Depends(current_user)):
-    return render(request, "lead_new.html", user)
+    return render(request, "lead_new.html", user, chips=ui.reminder_chips())
+
+
+# ------------------------------------------------------------------ validation rapide (une fiche à la fois)
+@app.get("/valider", response_class=HTMLResponse)
+def review(request: Request, user=Depends(current_user)):
+    skip = [int(x) for x in request.session.get("review_skip", [])][-200:]
+    marks = ",".join("?" * len(skip)) or "0"
+    rows = conn.execute(f"SELECT * FROM companies WHERE stage='a_valider' AND id NOT IN ({marks})"
+                        " ORDER BY score DESC NULLS LAST, id LIMIT 1", skip).fetchall()
+    if not rows and skip:       # on a tout vu : on repropose celles mises de côté
+        request.session["review_skip"] = []
+        rows = conn.execute("SELECT * FROM companies WHERE stage='a_valider' ORDER BY score DESC NULLS LAST, id LIMIT 1").fetchall()
+    total = conn.execute("SELECT COUNT(*) n FROM companies WHERE stage='a_valider'").fetchone()["n"]
+    done = request.session.get("review_done", 0)
+    c = rows[0] if rows else None
+    summary = conn.execute("SELECT * FROM summaries WHERE company_id=?", (c["id"],)).fetchone() if c else None
+    users = conn.execute("SELECT id, name, role FROM users WHERE active=1 ORDER BY name").fetchall()
+    return render(request, "review.html", user, c=c, summary=summary, total=total, done=done, users=users,
+                  signals=json.loads(c["signals"] or "{}") if c else {},
+                  details=json.loads(c["score_details"] or "[]") if c else [])
+
+
+@app.post("/valider/{cid}")
+def review_decide(request: Request, cid: int, action: str = Form(...), owner_id: str = Form(""),
+                  reason: str = Form(""), user=Depends(current_user)):
+    get_company(cid)
+    with db.tx(conn):
+        if action == "garder":
+            conn.execute("UPDATE companies SET stage='a_appeler', owner_id=COALESCE(?, owner_id), updated_at=? WHERE id=? AND stage='a_valider'",
+                         (int(owner_id) if owner_id.isdigit() else None, db.now(), cid))
+        elif action == "ecarter":
+            conn.execute("UPDATE companies SET stage='perdu', lost_reason=?, updated_at=? WHERE id=? AND stage='a_valider'",
+                         ("Écartée à la validation" + (f" : {reason.strip()}" if reason.strip() else ""), db.now(), cid))
+    if action == "plus_tard":       # repasse en fin de liste (pour cette session)
+        request.session["review_skip"] = [*request.session.get("review_skip", []), cid][-200:]
+    elif action in ("garder", "ecarter"):
+        request.session["review_done"] = request.session.get("review_done", 0) + 1
+    return RedirectResponse("/valider", 303)
 
 
 @app.post("/leads/new")
 def lead_new(request: Request, name: str = Form(...), siren: str = Form(""), website: str = Form(""),
              phone: str = Form(""), city: str = Form(""), source: str = Form("Saisie manuelle"),
-             is_former_client: str = Form(""), user=Depends(current_user)):
-    if siren and db.is_opposed(conn, siren=siren.strip()):
+             is_former_client: str = Form(""), contact_name: str = Form(""), contact_role: str = Form(""),
+             note: str = Form(""), result: str = Form(""), next_at: str = Form(""), user=Depends(current_user)):
+    """Saisie rapide (souvent depuis le téléphone) : l'entreprise, le contact, et l'appel déjà passé."""
+    siren = siren.replace(" ", "").strip()
+    if siren and db.is_opposed(conn, siren=siren):
         raise HTTPException(400, "Cette entreprise est sur la liste d'opposition.")
+    if phone.strip() and db.is_opposed(conn, phone=phone.strip()):
+        raise HTTPException(400, "Ce numéro est sur la liste d'opposition.")
+    dup = None
+    if siren:
+        dup = conn.execute("SELECT id, name FROM companies WHERE siren=?", (siren,)).fetchone()
+    if not dup and phone.strip():
+        dup = conn.execute("SELECT id, name FROM companies WHERE replace(phone,' ','')=?", (phone.replace(" ", "").strip(),)).fetchone()
+    if dup:
+        flash(request, f"{dup['name']} est déjà dans le cahier : voici sa fiche.", "info")
+        return RedirectResponse(f"/leads/{dup['id']}", 303)
+    stage = "a_appeler"   # repérée par un membre : pas besoin de validation, elle va dans sa file
     with db.tx(conn):
-        cid, _ = db.upsert_company(conn, {"name": name.strip(), "siren": siren.strip() or None, "website": website.strip() or None,
+        cid, _ = db.upsert_company(conn, {"name": name.strip(), "siren": siren or None, "website": website.strip() or None,
                                            "phone": phone.strip() or None, "city": city.strip() or None},
-                                    "a_valider", source.strip() or "Saisie manuelle")
+                                    stage, source.strip() or "Saisie manuelle")
         if is_former_client:
             conn.execute("UPDATE companies SET is_former_client=1, stage='gagne' WHERE id=?", (cid,))
+        else:
+            conn.execute("UPDATE companies SET owner_id=COALESCE(owner_id, ?) WHERE id=?", (user["id"], cid))
+        if contact_name.strip():
+            conn.execute("INSERT INTO contacts(company_id,name,role,phone,email,source,collected_at) VALUES(?,?,?,?,?,?,?)",
+                         (cid, contact_name.strip(), contact_role.strip() or None, None, None, "Échange direct", db.now()))
+    if result in db.RESULT_LABELS and not is_former_client:
+        services.log_call(conn, cid, user["id"], result, note.strip(), None, next_at or None)
+        flash(request, f"{name.strip()} ajoutée avec ton appel. " + RESULT_FLASH[result], celebrate=result == "interesse")
+        return RedirectResponse(f"/leads/{cid}" + ("#transmettre" if result == "interesse" else ""), 303)
+    if note.strip():
+        with db.tx(conn):
+            conn.execute("INSERT INTO interactions(company_id,user_id,kind,note,created_at) VALUES(?,?,?,?,?)",
+                         (cid, user["id"], "note", note.strip(), db.now()))
+    flash(request, f"{name.strip()} ajoutée à ta file d'appels.")
     return RedirectResponse(f"/leads/{cid}", 303)
 
 
@@ -243,26 +364,20 @@ def lead(request: Request, cid: int, user=Depends(current_user)):
         (cid,)).fetchall()
     users = conn.execute("SELECT id, name, role FROM users WHERE active=1 ORDER BY name").fetchall()
     signals = json.loads(c["signals"] or "{}")
+    suite = request.query_params.get("suite") == "1"
+    left = len(call_queue(user, exclude=cid, limit=200)) if suite else 0
     return render(request, "lead.html", user, c=c, summary=summary, contacts=contacts, history=history,
-                  users=users, signals=signals, details=json.loads(c["score_details"] or "[]"))
+                  users=users, signals=signals, details=json.loads(c["score_details"] or "[]"),
+                  suite=suite, left=left, prices=active_prices(), chips=ui.reminder_chips(),
+                  charges=[u for u in users if u["role"] in ("charge", "bureau")])
 
 
-@app.post("/leads/{cid}/call")
-def lead_call(cid: int, result: str = Form(...), note: str = Form(""), duration_s: str = Form(""),
-              next_at: str = Form(""), user=Depends(current_user)):
-    get_company(cid)
-    if result not in db.RESULT_LABELS:
-        raise HTTPException(400, "Résultat inconnu")
-    services.log_call(conn, cid, user["id"], result, note.strip(), int(duration_s) if duration_s.isdigit() else None,
-                      next_at or None)
-    if result == "interesse":
-        return RedirectResponse(f"/leads/{cid}#transmettre", 303)
-    return RedirectResponse(f"/leads/{cid}", 303)
+RESULT_FLASH = {"injoignable": "Pas joignable, c'est noté.", "rappeler": "Rappel programmé.",
+                "pas_interesse": "Noté : pas intéressé.", "interesse": "Bravo, une entreprise intéressée !",
+                "oppose": "Entreprise retirée : elle ne sera plus appelée."}
 
 
-@app.post("/leads/{cid}/transmit")
-def lead_transmit(cid: int, charge_id: int = Form(...), message: str = Form(""), user=Depends(current_user)):
-    get_company(cid)
+def _transmit(cid: int, charge_id: int, message: str, user) -> str:
     ch = conn.execute("SELECT * FROM users WHERE id=? AND role IN ('charge','bureau')", (charge_id,)).fetchone()
     if not ch:
         raise HTTPException(400, "Chargé de contrat inconnu")
@@ -270,19 +385,86 @@ def lead_transmit(cid: int, charge_id: int = Form(...), message: str = Form(""),
         conn.execute("UPDATE companies SET stage='transmis', charge_id=?, updated_at=? WHERE id=?", (charge_id, db.now(), cid))
         conn.execute("INSERT INTO interactions(company_id,user_id,kind,note,summarized,created_at) VALUES(?,?,?,?,1,?)",
                      (cid, user["id"], "transmission", f"Transmis à {ch['name']}. {message}".strip(), db.now()))
+    return ch["name"]
+
+
+@app.post("/leads/{cid}/call")
+def lead_call(request: Request, cid: int, result: str = Form(...), note: str = Form(""), duration_s: str = Form(""),
+              next_at: str = Form(""), charge_id: str = Form(""), message: str = Form(""), chain: str = Form(""),
+              user=Depends(current_user)):
+    c = get_company(cid)
+    if result not in db.RESULT_LABELS:
+        raise HTTPException(400, "Résultat inconnu")
+    if result in ("injoignable", "rappeler") and not c["owner_id"]:
+        with db.tx(conn):   # celui qui appelle garde la fiche pour le rappel
+            conn.execute("UPDATE companies SET owner_id=? WHERE id=?", (user["id"], cid))
+    services.log_call(conn, cid, user["id"], result, note.strip(), int(duration_s) if duration_s.isdigit() else None,
+                      next_at or None)
+    text = RESULT_FLASH[result]
+    if result == "interesse" and charge_id.isdigit():
+        text = f"Bravo ! {c['name']} est transmise à {_transmit(cid, int(charge_id), message.strip(), user)}."
+    elif result == "interesse":
+        flash(request, text + " Choisis à qui la transmettre.", celebrate=True)
+        return RedirectResponse(f"/leads/{cid}#transmettre", 303)
+    if chain:
+        nxt = call_queue(user, exclude=cid, limit=1)
+        flash(request, text + (f" Suivant : {nxt[0]['name']}." if nxt else " Ta file est vide, bravo !"),
+              celebrate=result == "interesse")
+        return RedirectResponse(f"/leads/{nxt[0]['id']}?suite=1" if nxt else "/", 303)
+    flash(request, text, celebrate=result == "interesse")
     return RedirectResponse(f"/leads/{cid}", 303)
 
 
+@app.get("/appels")
+def next_call(request: Request, apres: int = 0, user=Depends(current_user)):
+    """Bouton « Appeler » : ouvre la prochaine entreprise de ma file, en mode enchaînement.
+    « Passer » (apres=id) met la fiche de côté jusqu'à la fin de la session."""
+    skipped = request.session.get("call_skip", [])
+    if apres:
+        skipped = [*skipped, apres][-100:]
+        request.session["call_skip"] = skipped
+    queue = call_queue(user, limit=len(skipped) + 1 if skipped else 1)
+    nxt = [r for r in queue if r["id"] not in skipped][:1]
+    if not nxt and skipped:          # tout a été passé : on recommence la boucle
+        request.session["call_skip"] = []
+        nxt = call_queue(user, exclude=apres, limit=1)
+    if not nxt:
+        flash(request, "Aucun appel en attente. Valide de nouvelles entreprises pour remplir ta file.", "info")
+        return RedirectResponse("/", 303)
+    return RedirectResponse(f"/leads/{nxt[0]['id']}?suite=1", 303)
+
+
+@app.post("/leads/{cid}/transmit")
+def lead_transmit(request: Request, cid: int, charge_id: int = Form(...), message: str = Form(""), user=Depends(current_user)):
+    get_company(cid)
+    flash(request, f"Transmis à {_transmit(cid, charge_id, message.strip(), user)}.")
+    return RedirectResponse(f"/leads/{cid}", 303)
+
+
+def _amount(v: str) -> float | None:
+    v = (v or "").replace("€", "").replace(" ", "").replace(",", ".").strip()
+    try:
+        return round(float(v), 2) if v else None
+    except ValueError:
+        return None
+
+
 @app.post("/leads/{cid}/outcome")
-def lead_outcome(cid: int, outcome: str = Form(...), reason: str = Form(""), user=Depends(current_user)):
+def lead_outcome(request: Request, cid: int, outcome: str = Form(...), reason: str = Form(""), amount: str = Form(""),
+                 mission: str = Form(""), user=Depends(current_user)):
     get_company(cid)
     if outcome not in ("gagne", "perdu"):
         raise HTTPException(400)
+    amt = _amount(amount) if outcome == "gagne" else None
+    note = ("Mission signée" + (f" : {mission.strip()}" if mission.strip() else "")
+            + (f", {amt:g} €" if amt else "") + ". " if outcome == "gagne" else "Refus. ") + reason.strip()
     with db.tx(conn):
-        conn.execute("UPDATE companies SET stage=?, outcome=?, lost_reason=?, updated_at=? WHERE id=?",
-                     (outcome, "signe" if outcome == "gagne" else "refus", reason.strip() or None, db.now(), cid))
+        conn.execute("UPDATE companies SET stage=?, outcome=?, lost_reason=?, deal_amount=?, deal_mission=?, updated_at=? WHERE id=?",
+                     (outcome, "signe" if outcome == "gagne" else "refus", reason.strip() or None, amt,
+                      mission.strip() or None, db.now(), cid))
         conn.execute("INSERT INTO interactions(company_id,user_id,kind,note,created_at) VALUES(?,?,?,?,?)",
-                     (cid, user["id"], "note", ("Mission signée. " if outcome == "gagne" else "Refus. ") + reason.strip(), db.now()))
+                     (cid, user["id"], "note", note.strip(), db.now()))
+    flash(request, "Mission signée, bravo à toute l'équipe !" if outcome == "gagne" else "C'est noté.", celebrate=outcome == "gagne")
     return RedirectResponse(f"/leads/{cid}", 303)
 
 
@@ -374,6 +556,7 @@ async def pipeline_preview(request: Request, pid: int, user=Depends(bureau)):
     errors = engine.validate(graph)
     if errors:
         return JSONResponse({"ok": False, "errors": errors})
+    apply_connections()
     try:
         items, ctx = engine.run(graph, Ctx(reference=learning.reference(conn), preview=True))
     except Exception as e:
@@ -437,7 +620,8 @@ def settings(request: Request, user=Depends(bureau)):
     users = conn.execute("SELECT * FROM users ORDER BY name").fetchall()
     opp = conn.execute("SELECT * FROM opposition ORDER BY id DESC LIMIT 200").fetchall()
     partners = conn.execute("SELECT * FROM partners ORDER BY id DESC").fetchall()
-    return render(request, "settings.html", user, users=users, opp=opp, partners=partners, worker_key=worker_key())
+    return render(request, "settings.html", user, users=users, opp=opp, partners=partners, worker_key=worker_key(),
+                  prices=conn.execute("SELECT * FROM prices ORDER BY sort, id").fetchall(), goal=weekly_goal())
 
 
 @app.post("/settings/users")
@@ -522,6 +706,139 @@ def settings_retention(user=Depends(bureau)):
     return RedirectResponse("/settings", 303)
 
 
+# ------------------------------------------------------------------ équipe
+@app.get("/equipe", response_class=HTMLResponse)
+def team(request: Request, periode: str = "semaine", user=Depends(current_user)):
+    since = {"semaine": monday(), "mois": date.today().replace(day=1).isoformat(),
+             "30j": (date.today() - timedelta(days=30)).isoformat()}.get(periode, monday())
+    rows = conn.execute(
+        "SELECT u.id, u.name, u.role,"
+        " (SELECT COUNT(*) FROM interactions i WHERE i.user_id=u.id AND i.kind='appel' AND i.created_at>=?) calls,"
+        " (SELECT COALESCE(SUM(duration_s),0) FROM interactions i WHERE i.user_id=u.id AND i.kind='appel' AND i.created_at>=?) secs,"
+        " (SELECT COUNT(*) FROM interactions i WHERE i.user_id=u.id AND i.kind='appel' AND i.result='interesse' AND i.created_at>=?) hot,"
+        " (SELECT COUNT(*) FROM interactions i WHERE i.user_id=u.id AND i.kind='transmission' AND i.created_at>=?) sent,"
+        " (SELECT COUNT(*) FROM companies c WHERE c.charge_id=u.id AND c.stage='gagne' AND c.updated_at>=?) won,"
+        " (SELECT COALESCE(SUM(deal_amount),0) FROM companies c WHERE c.charge_id=u.id AND c.stage='gagne' AND c.updated_at>=?) amount"
+        " FROM users u WHERE u.active=1 ORDER BY calls DESC, u.name", (since,) * 6).fetchall()
+    totals = {k: sum((r[k] or 0) for r in rows) for k in ("calls", "secs", "hot", "sent", "won", "amount")}
+    days = []
+    for i in range(13, -1, -1):
+        d = (date.today() - timedelta(days=i)).isoformat()
+        n = conn.execute("SELECT COUNT(*) n FROM interactions WHERE kind='appel' AND substr(created_at,1,10)=?", (d,)).fetchone()["n"]
+        days.append({"d": d, "n": n})
+    return render(request, "team.html", user, rows=rows, totals=totals, periode=periode, goal=weekly_goal(), days=days,
+                  pipeline={r["stage"]: r["n"] for r in conn.execute("SELECT stage, COUNT(*) n FROM companies GROUP BY stage")})
+
+
+# ------------------------------------------------------------------ grille de prix du bureau
+def active_prices():
+    return conn.execute("SELECT * FROM prices WHERE active=1 ORDER BY sort, id").fetchall()
+
+
+@app.post("/settings/prices")
+def settings_price_add(mission: str = Form(...), unit: str = Form(""), price_min: str = Form(""), price_max: str = Form(""),
+                       note: str = Form(""), user=Depends(bureau)):
+    with db.tx(conn):
+        n = conn.execute("SELECT COUNT(*) n FROM prices").fetchone()["n"]
+        conn.execute("INSERT INTO prices(mission,unit,price_min,price_max,note,sort,active) VALUES(?,?,?,?,?,?,1)",
+                     (mission.strip(), unit.strip() or None, _amount(price_min), _amount(price_max), note.strip() or None, n))
+    return RedirectResponse("/settings#prix", 303)
+
+
+@app.post("/settings/prices/{pid}/delete")
+def settings_price_delete(pid: int, user=Depends(bureau)):
+    with db.tx(conn):
+        conn.execute("DELETE FROM prices WHERE id=?", (pid,))
+    return RedirectResponse("/settings#prix", 303)
+
+
+@app.post("/settings/goal")
+def settings_goal(goal: int = Form(...), user=Depends(bureau)):
+    db.set_setting(conn, "weekly_goal", max(1, min(goal, 500)))
+    return RedirectResponse("/settings#objectif", 303)
+
+
+# ------------------------------------------------------------------ connexions (briques externes)
+@app.get("/connexions", response_class=HTMLResponse)
+def connexions(request: Request, user=Depends(bureau)):
+    vals = connections.values(conn)
+    stored = db.get_setting(conn, "connections", {}) or {}
+    cards = []
+    for sdef in connections.SERVICES:
+        fields = []
+        for f in sdef["fields"]:
+            v = vals.get(f["key"], "")
+            from_env = bool(os.environ.get(f["key"])) and f["key"] not in stored
+            fields.append({**f, "value": connections.masked(v) if f["kind"] == "secret" else v, "has": bool(v),
+                           "from_env": from_env})
+        cards.append({**sdef, "fields": fields, "status": connections.status(conn, sdef["id"], vals)})
+    w = worker_state()
+    m = w.get("machine") or {}
+    reco = connections.recommend_model(m.get("ram_gb"), m.get("vram_gb"), m.get("apple")) if m else None
+    base = str(request.base_url).rstrip("/")
+    return render(request, "connexions.html", user, cards=cards, worker=w, models=connections.MODELS, reco=reco,
+                  current_model=vals.get("OLLAMA_MODEL"), night=night_settings(), base_url=base, worker_key=worker_key(),
+                  pipes=conn.execute("SELECT id, name, active FROM pipelines ORDER BY id").fetchall(),
+                  last_run=conn.execute("SELECT r.*, p.name pname FROM runs r LEFT JOIN pipelines p ON p.id=r.pipeline_id ORDER BY r.id DESC LIMIT 1").fetchone(),
+                  ready=sum(1 for c in cards if c["status"] == "ready"))
+
+
+@app.post("/connexions/night")
+def connexions_night(request: Request, start: str = Form("22:00"), end: str = Form("06:00"), enabled: str = Form(""),
+                     user=Depends(bureau)):
+    db.set_setting(conn, "night", {"enabled": bool(enabled), "start": start[:5], "end": end[:5]})
+    flash(request, "Horaires de nuit enregistrés.")
+    return RedirectResponse("/connexions#pc", 303)
+
+
+@app.post("/connexions/run")
+def connexions_run(request: Request, pipeline_id: str = Form(""), user=Depends(bureau)):
+    """Demande au PC de lancer une recherche tout de suite (il la prend à son prochain signal, moins d'une minute)."""
+    db.set_setting(conn, "run_request", {"by": user["name"], "at": db.now(),
+                                         "pipelines": [int(pipeline_id)] if pipeline_id.isdigit() else []})
+    w = worker_state()
+    flash(request, "Demande envoyée : le PC la prend dans la minute." if w["online"]
+          else "Demande enregistrée : elle partira dès que le PC sera allumé.", "ok" if w["online"] else "info")
+    return RedirectResponse("/connexions#pc", 303)
+
+
+@app.post("/connexions/run/cancel")
+def connexions_run_cancel(user=Depends(bureau)):
+    db.set_setting(conn, "run_request", None)
+    return RedirectResponse("/connexions#pc", 303)
+
+
+@app.post("/connexions/key")
+def connexions_new_key(request: Request, user=Depends(bureau)):
+    if os.environ.get("NUMERIS_WORKER_KEY"):
+        flash(request, "La clé du PC est fixée par la variable NUMERIS_WORKER_KEY : change-la dans Vercel.", "err")
+    else:
+        db.set_setting(conn, "worker_key", secrets.token_urlsafe(32))
+        flash(request, "Nouvelle clé créée : relance l'installation sur le PC avec la nouvelle commande.")
+    return RedirectResponse("/connexions#pc", 303)
+
+
+@app.post("/connexions/{sid}")
+async def connexions_save(request: Request, sid: str, user=Depends(bureau)):
+    if sid not in connections.BY_ID:
+        raise HTTPException(404)
+    form = await request.form()
+    connections.save(conn, sid, dict(form))
+    apply_connections()
+    flash(request, f"{connections.BY_ID[sid]['name']} : enregistré.")
+    return RedirectResponse(f"/connexions#{sid}", 303)
+
+
+@app.post("/connexions/{sid}/test")
+async def connexions_test(request: Request, sid: str, user=Depends(bureau)):
+    if sid not in connections.BY_ID:
+        raise HTTPException(404)
+    form = await request.form()
+    res = connections.run_test(conn, sid, form.get("arg", ""))
+    db.set_setting(conn, f"test_{sid}", {**res, "at": db.now()})
+    return JSONResponse(res)
+
+
 # ------------------------------------------------------------------ API du PC de nuit
 def check_worker(request: Request):
     if not secrets.compare_digest(request.headers.get("X-Worker-Key", ""), worker_key() or "-"):
@@ -533,7 +850,26 @@ def api_jobs(request: Request):
     check_worker(request)
     pipes = conn.execute("SELECT id, name, graph FROM pipelines WHERE active=1").fetchall()
     return {"pipelines": [{"id": p["id"], "name": p["name"], "graph": json.loads(p["graph"])} for p in pipes],
-            "reference": learning.reference(conn)}
+            "reference": learning.reference(conn), "config": worker_config()}
+
+
+def worker_config() -> dict:
+    """Clés et réglages pour le PC (l'adresse d'Ollama reste celle réglée sur la machine)."""
+    return {k: v for k, v in connections.values(conn).items() if k != "OLLAMA_URL"}
+
+
+@app.post("/api/worker/heartbeat")
+async def api_heartbeat(request: Request):
+    """Le PC donne de ses nouvelles chaque minute ; on lui répond s'il doit lancer une recherche."""
+    check_worker(request)
+    body = await request.json()
+    keep = {k: body.get(k) for k in ("state", "detail", "version", "machine", "ollama_ok", "models", "model")}
+    keep["seen_at"] = datetime.now().isoformat(timespec="seconds")
+    db.set_setting(conn, "worker_status", keep)
+    req = db.get_setting(conn, "run_request")
+    if req:
+        db.set_setting(conn, "run_request", None)
+    return {"run_now": req, "config": worker_config(), "night": night_settings()}
 
 
 @app.post("/api/worker/results")

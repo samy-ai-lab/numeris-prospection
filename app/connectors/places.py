@@ -4,8 +4,7 @@ Sert à trouver le standard téléphonique et le site d'une entreprise.
 """
 from __future__ import annotations
 
-import os
-
+from . import config
 from .http import client
 
 URL = "https://places.googleapis.com/v1/places:searchText"
@@ -13,14 +12,14 @@ FIELDS = "places.displayName,places.nationalPhoneNumber,places.websiteUri,places
 
 
 def configured() -> bool:
-    return bool(os.environ.get("GOOGLE_PLACES_KEY"))
+    return bool(config.get("GOOGLE_PLACES_KEY"))
 
 
 def lookup(name: str, city: str | None) -> dict | None:
     resp = client().post(
         URL,
         json={"textQuery": f"{name} {city or ''}".strip(), "languageCode": "fr", "regionCode": "FR"},
-        headers={"X-Goog-Api-Key": os.environ["GOOGLE_PLACES_KEY"], "X-Goog-FieldMask": FIELDS},
+        headers={"X-Goog-Api-Key": config.get("GOOGLE_PLACES_KEY") or "", "X-Goog-FieldMask": FIELDS},
     )
     resp.raise_for_status()
     places = resp.json().get("places") or []

@@ -14,7 +14,7 @@ _tmp = tempfile.mkdtemp(prefix="numeris-tests-")
 os.environ["NUMERIS_DB"] = os.path.join(_tmp, "test.db")
 # Pour tester sur PostgreSQL : NUMERIS_TEST_PG=postgresql://... et NUMERIS_TEST_PG_UNIT=postgresql://... (2 bases vides)
 PG_MAIN, PG_UNIT = os.environ.get("NUMERIS_TEST_PG"), os.environ.get("NUMERIS_TEST_PG_UNIT")
-TABLES = "users, companies, contacts, summaries, interactions, opposition, partners, pipelines, runs, settings"
+TABLES = "users, companies, contacts, summaries, interactions, opposition, partners, pipelines, runs, settings, prices"
 
 
 def _reset_pg(url):

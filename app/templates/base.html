@@ -3,31 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0025AA">
+  <meta name="theme-color" content="#0a1a5c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Numeris">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>{% block title %}Numeris Prospection{% endblock %}</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="preload" href="/static/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/app.css?v=2">
+  <link rel="preload" href="/static/fonts/bricolage-var.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/app.css?v=3">
   {% block head %}{% endblock %}
 </head>
 <body>
 {% if user %}
 {% set links = [
   ('/', 'sun', 'Ma journée', 'Journée', nav.calls, path == '/'),
-  ('/leads', 'book', 'Cahier commun', 'Cahier', nav.a_valider, path.startswith('/leads')),
+  ('/leads', 'book', 'Cahier commun', 'Cahier', 0, path.startswith('/leads') and not path.startswith('/leads/new')),
+  ('/valider', 'inbox', 'À valider', 'Valider', nav.a_valider, path.startswith('/valider')),
+  ('/equipe', 'trend', 'Équipe', 'Équipe', 0, path.startswith('/equipe')),
   ('/pipelines', 'moon', 'Recherche de nuit', 'Recherche', 0, path.startswith('/pipelines') or path.startswith('/runs')),
   ('/learning', 'sparkles', 'Ce que l\'IA apprend', 'IA', 0, path.startswith('/learning')),
 ] %}
 <div class="shell {% block shellclass %}{% endblock %}">
   <aside class="side" aria-label="Menu principal">
     <a class="brand" href="/"><span class="brand-mark">N</span><span><b>Numeris</b><small>Prospection</small></span></a>
+    <a class="side-call" href="/appels">{{ icon('phone') }} <span class="lbl">Appeler</span>{% if nav.calls %}<span class="n">{{ nav.calls }}</span>{% endif %}</a>
     <nav>
       {% for href, ic, label, short, n, on in links %}
       <a class="nav-a {{ 'on' if on }}" href="{{ href }}" title="{{ label }}" {{ 'aria-current=page' if on }}>{{ icon(ic) }} <span class="lbl">{{ label }}</span>
-        {% if n %}<span class="count {{ 'hot' if href == '/' }}" title="{{ 'appels qui t\'attendent' if href == '/' else 'fiches à valider' }}">{{ n }}</span>{% endif %}</a>
+        {% if n %}<span class="count {{ 'hot' if href == '/' }}">{{ n }}</span>{% endif %}</a>
       {% endfor %}
       {% if user.role == 'bureau' %}
       <div class="nav-label">Bureau</div>
+      <a class="nav-a {{ 'on' if path.startswith('/connexions') }}" href="/connexions" title="Connexions">{{ icon('plug') }} <span class="lbl">Connexions</span></a>
       <a class="nav-a {{ 'on' if path.startswith('/settings') }}" href="/settings" title="Paramètres">{{ icon('sliders') }} <span class="lbl">Paramètres</span></a>
       {% endif %}
     </nav>
@@ -41,8 +51,19 @@
   <header class="mob-top">
     <a class="brand" href="/"><span class="brand-mark">N</span><span><b>Numeris</b><small>Prospection</small></span></a>
     <div class="toolbar">
-      {% if user.role == 'bureau' %}<a class="icon-btn" href="/settings" aria-label="Paramètres">{{ icon('sliders') }}</a>{% endif %}
-      <a class="icon-btn" href="/logout" aria-label="Se déconnecter">{{ icon('logout') }}</a>
+      <a class="icon-btn" href="/leads" aria-label="Chercher une entreprise">{{ icon('search') }}</a>
+      <details class="mob-menu">
+        <summary class="icon-btn" aria-label="Plus">{{ icon('list') }}</summary>
+        <div class="mob-sheet">
+          <a href="/pipelines">{{ icon('moon') }} Recherche de nuit</a>
+          <a href="/learning">{{ icon('sparkles') }} Ce que l'IA apprend</a>
+          {% if user.role == 'bureau' %}
+          <a href="/connexions">{{ icon('plug') }} Connexions</a>
+          <a href="/settings">{{ icon('sliders') }} Paramètres</a>
+          {% endif %}
+          <a href="/logout">{{ icon('logout') }} Se déconnecter</a>
+        </div>
+      </details>
     </div>
   </header>
 
@@ -50,12 +71,22 @@
   {% block content %}{% endblock %}
   </main>
 
+  {% block mobbar %}
   <nav class="mob-tabs" aria-label="Menu">
-    {% for href, ic, label, short, n, on in links %}
-    <a class="{{ 'on' if on }}" href="{{ href }}">{{ icon(ic, 22) }}{{ short }}{% if n %}<span class="dot">{{ n }}</span>{% endif %}</a>
-    {% endfor %}
+    <a class="{{ 'on' if path == '/' }}" href="/">{{ icon('sun', 22) }}Journée</a>
+    <a class="{{ 'on' if path.startswith('/valider') }}" href="/valider">{{ icon('inbox', 22) }}Valider{% if nav.a_valider %}<span class="dot">{{ nav.a_valider }}</span>{% endif %}</a>
+    <a class="fab" href="/appels" aria-label="Appeler la prochaine entreprise"><span>{{ icon('phone', 24) }}</span>Appeler{% if nav.calls %}<em>{{ nav.calls }}</em>{% endif %}</a>
+    <a class="{{ 'on' if path.startswith('/leads/new') }}" href="/leads/new">{{ icon('plus', 22) }}Ajouter</a>
+    <a class="{{ 'on' if (path.startswith('/leads') and not path.startswith('/leads/new')) or path.startswith('/equipe') }}" href="/leads">{{ icon('book', 22) }}Cahier</a>
   </nav>
+  {% endblock %}
 </div>
+{% if flash %}
+<div class="toast {{ flash.kind }}" role="status" data-celebrate="{{ 1 if flash.celebrate else 0 }}">
+  {{ icon('check' if flash.kind == 'ok' else 'info') }}<span>{{ flash.text }}</span>
+</div>
+{% endif %}
+<script src="/static/app.js?v=3" defer></script>
 {% else %}
 {% block bare %}{% endblock %}
 {% endif %}

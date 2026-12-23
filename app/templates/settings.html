@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head"><div>
   <h1>Paramètres</h1>
-  <p class="lead-text">Réservé au bureau : membres, imports, RGPD et lien avec le PC de nuit.</p>
+  <p class="lead-text">Réservé au bureau : membres, grille de prix, imports et RGPD.</p>
 </div></div>
 {% if request.query_params.get('imported') %}<div class="alert ok">{{ icon('check') }}<div>{{ request.query_params.get('imported') }} lignes importées.</div></div>{% endif %}
 
@@ -52,11 +52,38 @@
       </details>
     </section>
 
-    <section class="card">
-      <div class="card-head">{{ head('key', 'Clé du PC de nuit', 'Permet au PC d\'envoyer ses résultats à l\'appli') }}</div>
-      <p class="muted">À recopier dans le fichier <code>worker/.env</code> du PC, ligne <code>NUMERIS_WORKER_KEY=</code>. Ne la partage pas.</p>
-      <details class="fold"><summary>{{ icon('chevron', 16, 'chev') }} Afficher la clé</summary><pre class="mt-s">{{ worker_key }}</pre></details>
+    <section class="card" id="prix">
+      <div class="card-head">{{ head('euro', 'Grille de prix', 'Affichée sur les fiches pour répondre « combien ça coûte ? »') }}</div>
+      {% if prices %}
+      <ul class="prices">
+        {% for p in prices %}<li><div><b>{{ p.mission }}</b>{% if p.note %}<span>{{ p.note }}</span>{% endif %}</div>
+          <em>{% if p.price_min and p.price_max and p.price_min != p.price_max %}{{ p.price_min|money }} à {{ p.price_max|money }}{% elif p.price_min or p.price_max %}{{ (p.price_min or p.price_max)|money }}{% else %}sur devis{% endif %}{% if p.unit %} <small>/ {{ p.unit }}</small>{% endif %}</em>
+          <form method="post" action="/settings/prices/{{ p.id }}/delete" data-confirm="Supprimer cette ligne de la grille ?"><button class="icon-btn" aria-label="Supprimer">{{ icon('trash', 16) }}</button></form></li>{% endfor %}
+      </ul>
+      {% else %}<p class="muted m0">Pas encore de grille. Ajoute les missions et les fourchettes décidées par le bureau.</p>{% endif %}
+      <details class="fold" {{ 'open' if not prices }}><summary>{{ icon('plus', 16) }} Ajouter une mission</summary>
+        <form method="post" action="/settings/prices">
+          <div class="row"><div><label for="pr-m">Mission</label><input id="pr-m" name="mission" required placeholder="Ex : installation d'un poste"></div>
+            <div class="shrink" style="min-width:130px"><label for="pr-u">Par</label><input id="pr-u" name="unit" placeholder="poste, jour, forfait"></div></div>
+          <div class="row"><div><label for="pr-min">Prix bas (€)</label><input id="pr-min" name="price_min" inputmode="decimal"></div>
+            <div><label for="pr-max">Prix haut (€)</label><input id="pr-max" name="price_max" inputmode="decimal"></div></div>
+          <label for="pr-n">Précision <span class="hint">Marge de négociation, ce qui est inclus</span></label><input id="pr-n" name="note">
+          <div class="form-actions"><button>Ajouter à la grille</button></div>
+        </form>
+      </details>
     </section>
+
+    <section class="card" id="objectif">
+      <div class="card-head">{{ head('target', 'Objectif de la semaine', 'Nombre d\'appels visé par démarcheur') }}</div>
+      <form method="post" action="/settings/goal" class="row">
+        <div><label for="goal" class="first">Appels par semaine</label><input id="goal" name="goal" type="number" min="1" max="500" value="{{ goal }}"></div>
+        <div class="shrink"><button class="soft">Enregistrer</button></div>
+      </form>
+    </section>
+
+    <a class="card link-card" href="/connexions">
+      {{ head('plug', 'Connexions et PC de nuit', 'Clés d\'API, test des sources, installation du PC, lancement à distance') }}{{ icon('chevron', 18, 'chev') }}
+    </a>
   </div>
 
   <div class="stack">

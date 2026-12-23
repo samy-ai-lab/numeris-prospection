@@ -14,7 +14,7 @@ from contextlib import contextmanager
 import psycopg
 
 # Tables dont la clé primaire s'appelle id (pour simuler cursor.lastrowid).
-ID_TABLES = {"users", "companies", "contacts", "interactions", "opposition", "partners", "pipelines", "runs"}
+ID_TABLES = {"users", "companies", "contacts", "interactions", "opposition", "partners", "pipelines", "runs", "prices"}
 _INSERT_RE = re.compile(r"^\s*INSERT\s+INTO\s+(\w+)", re.IGNORECASE)
 _cache: dict[str, str] = {}
 

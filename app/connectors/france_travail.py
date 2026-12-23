@@ -5,11 +5,11 @@ Sans clé, le nœud est ignoré proprement (signalé dans le journal).
 """
 from __future__ import annotations
 
-import os
 import time
 import re
 import unicodedata
 
+from . import config
 from .http import client
 
 TOKEN_URL = "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=%2Fpartenaire"
@@ -18,7 +18,12 @@ _token: dict = {}
 
 
 def configured() -> bool:
-    return bool(os.environ.get("FT_CLIENT_ID") and os.environ.get("FT_CLIENT_SECRET"))
+    return bool(config.get("FT_CLIENT_ID") and config.get("FT_CLIENT_SECRET"))
+
+
+def reset() -> None:
+    """Oublie le jeton (après un changement de clés)."""
+    _token.clear()
 
 
 def _get_token() -> str:
@@ -26,8 +31,8 @@ def _get_token() -> str:
         return _token["value"]
     resp = client().post(TOKEN_URL, data={
         "grant_type": "client_credentials",
-        "client_id": os.environ["FT_CLIENT_ID"],
-        "client_secret": os.environ["FT_CLIENT_SECRET"],
+        "client_id": config.get("FT_CLIENT_ID"),
+        "client_secret": config.get("FT_CLIENT_SECRET"),
         "scope": "api_offresdemploiv2 o2dsoffre",
     })
     resp.raise_for_status()

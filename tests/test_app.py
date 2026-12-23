@@ -87,7 +87,7 @@ def test_06_calls_and_transmission(client):
     client.post(f"/leads/{alpha}/transmit", data={"charge_id": charles, "message": "Budget autour de 2 000 €"})
     assert conn.execute("SELECT stage FROM companies WHERE id=?", (alpha,)).fetchone()[0] == "transmis"
     login(client, "charge@numeris.test", "motdepasse-123")
-    assert "Transmis à moi" in client.get("/").text
+    assert "Transmises à moi" in client.get("/").text
     client.post(f"/leads/{alpha}/outcome", data={"outcome": "gagne"})
     assert conn.execute("SELECT stage FROM companies WHERE id=?", (alpha,)).fetchone()[0] == "gagne"
     assert client.get("/settings").status_code == 403     # réservé au bureau
@@ -165,7 +165,8 @@ def test_11_learning_apply(client):
 
 
 def test_12_all_pages_render(client):
-    for url in ["/", "/leads", "/leads/new", "/pipelines", "/pipelines/1", "/learning", "/settings", "/runs/1", "/healthz"]:
+    for url in ["/", "/leads", "/leads/new", "/pipelines", "/pipelines/1", "/learning", "/settings", "/runs/1", "/healthz",
+                "/valider", "/equipe", "/equipe?periode=mois", "/connexions", "/static/manifest.webmanifest", "/static/app.js"]:
         assert client.get(url).status_code == 200, url
 
 

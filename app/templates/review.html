@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_macros.html" import stage as st, score, empty %}
+{% set ai = signals.get('ai') or {} %}
+{% block title %}À valider · Numeris Prospection{% endblock %}
+{% block mainclass %}narrow has-actionbar{% endblock %}
+{% block content %}
+<div class="page-head review-head">
+  <div>
+    <h1>À valider</h1>
+    <p class="lead-text">{% if c %}Garde les entreprises qui valent un appel. Elles passent dans la file des démarcheurs.{% else %}Les fiches trouvées par la recherche de nuit arrivent ici.{% endif %}</p>
+  </div>
+  {% if total %}<div class="review-count"><b>{{ total }}</b><span>restante{{ 's' if total > 1 }}</span>{% if done %}<em>{{ done }} triée{{ 's' if done > 1 }} aujourd'hui</em>{% endif %}</div>{% endif %}
+</div>
+
+{% if c %}
+<article class="card review-card">
+  <header class="review-top">
+    <span class="logo-box" style="--h:{{ c.name|hue }}">{{ c.name|initials }}</span>
+    <div class="t">
+      <h2><a href="/leads/{{ c.id }}">{{ c.name }}</a></h2>
+      <div class="tags">
+        {% if c.naf_label or c.naf %}<span class="tag">{{ icon('building', 14) }} {{ c.naf_label or c.naf }}</span>{% endif %}
+        {% if c.tranche_effectif|tranche %}<span class="tag">{{ icon('users', 14) }} {{ c.tranche_effectif|tranche }}</span>{% endif %}
+        {% if c.city %}<span class="tag">{{ icon('pin', 14) }} {{ c.city|title }}</span>{% endif %}
+      </div>
+    </div>
+    {% if c.score is not none %}<div class="score-ring {{ 'hi' if c.score >= 60 }}" style="--v:{{ c.score }}"><span>{{ c.score }}<small>/100</small></span></div>{% endif %}
+  </header>
+
+  {% if ai.activite or ai.besoins %}
+  <div class="review-ai">
+    {{ icon('sparkles', 16) }}
+    <div>{% if ai.activite %}<p class="m0">{{ ai.activite }}</p>{% endif %}
+      {% if ai.besoins %}<div class="chips mt-s">{% for b in ai.besoins %}<span class="chip">{{ b }}</span>{% endfor %}</div>{% endif %}</div>
+  </div>
+  {% endif %}
+
+  <div class="review-facts">
+    <div><span>Standard</span><b>{{ c.phone or 'à trouver' }}</b></div>
+    <div><span>Site</span><b>{% if c.website %}<a href="{{ c.website if c.website.startswith('http') else 'https://' ~ c.website }}" target="_blank" rel="noopener">{{ c.website.replace('https://', '').replace('http://', '').replace('www.', '').rstrip('/') }}</a>{% else %}inconnu{% endif %}</b></div>
+    <div><span>Dirigeant</span><b>{{ c.dirigeant or 'inconnu' }}</b></div>
+    <div><span>Informaticien</span><b>{{ 'oui, visible' if signals.get('has_it_staff') or ai.has_it_staff else 'aucun visible' }}</b></div>
+  </div>
+
+  {% if details %}
+  <div class="review-why">
+    <p class="label first">Pourquoi cette note</p>
+    <ul class="why">{% for d in details %}<li><b>+{{ d.points }}</b> {{ d.label }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  {% if summary %}
+  <details class="fold"><summary>{{ icon('chevron', 16, 'chev') }} Lire la fiche résumé</summary>
+    <div class="summary mt-s">{{ summary.markdown|md|safe }}</div>
+  </details>
+  {% endif %}
+</article>
+
+<form method="post" action="/valider/{{ c.id }}" class="review-actions action-bar static" id="review-form">
+  <button name="action" value="ecarter" class="light big" data-key="e">{{ icon('x', 20) }} Écarter <kbd>E</kbd></button>
+  <button name="action" value="plus_tard" class="ghost big" data-key="p" aria-label="Plus tard">{{ icon('skip', 18) }}<span class="hide-m">Plus tard <kbd>P</kbd></span></button>
+  <button name="action" value="garder" class="ok big" data-key="g">{{ icon('check', 20) }} Garder <kbd>G</kbd></button>
+</form>
+<details class="fold assign">
+  <summary>{{ icon('user', 16) }} Garder et confier à quelqu'un</summary>
+  <form method="post" action="/valider/{{ c.id }}" class="row mt-s">
+    <input type="hidden" name="action" value="garder">
+    <div><select name="owner_id" aria-label="Démarcheur">{% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select></div>
+    <div class="shrink"><button class="soft">Garder pour cette personne</button></div>
+  </form>
+</details>
+<p class="muted hide-m kbd-hint">Raccourcis clavier : <kbd>G</kbd> garder, <kbd>E</kbd> écarter, <kbd>P</kbd> plus tard.</p>
+{% else %}
+<section class="card">
+  {{ empty('check', 'Tout est trié, bravo !', 'Les prochaines fiches arriveront après la recherche de nuit. En attendant, la file d\'appels t\'attend.',
+     '<a class="btn dev" href="/appels">Lancer mes appels</a>', 'calm') }}
+</section>
+{% endif %}
+{% endblock %}
+{% block mobbar %}{% if not c %}{{ super() }}{% endif %}{% endblock %}

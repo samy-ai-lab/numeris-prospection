@@ -1,81 +1,109 @@
 {% extends "base.html" %}
 {% from "_macros.html" import stage as st, score, avatar, empty, head %}
 {% set ai = signals.get('ai') or {} %}
+{% set tel = (c.phone or '')|replace(' ', '')|replace('.', '') %}
 {% block title %}{{ c.name }} · Numeris Prospection{% endblock %}
+{% block mainclass %}has-actionbar{% endblock %}
 {% block content %}
+{% if suite %}
+<div class="queue-bar">
+  <span class="queue-ic">{{ icon('zap', 16) }}</span>
+  <div><b>Mode appels</b><span>{{ 'Encore ' ~ left ~ ' après celle-ci' if left else 'Dernière de ta file' }}</span></div>
+  <a class="btn sm ghost-inv" href="/appels?apres={{ c.id }}">Passer {{ icon('skip', 14) }}</a>
+  <a class="btn sm ghost-inv" href="/" aria-label="Quitter le mode appels">{{ icon('x', 14) }}</a>
+</div>
+{% else %}
 <a class="back" href="/leads">{{ icon('arrow-left', 16) }} Cahier commun</a>
-<div class="lead-head">
-  <span class="logo-box hide-m">{{ icon('building', 26) }}</span>
+{% endif %}
+
+<header class="lead-head">
+  <span class="logo-box" style="--h:{{ c.name|hue }}">{{ c.name|initials }}</span>
   <div class="t">
+    <div class="lead-stage">{{ st(c.stage) }}{% if c.is_former_client %}<span class="pill plain gold">{{ icon('award', 13) }} Ancien client</span>{% endif %}
+      {% if c.next_action_at and c.stage == 'rappel' %}<span class="pill plain {{ 'late' if c.next_action_at|due }}">{{ icon('clock', 13) }} {{ c.next_action_at|dt }}</span>{% endif %}</div>
     <h1>{{ c.name }}</h1>
     <div class="tags">
       {% if c.naf_label or c.naf %}<span class="tag" title="Code NAF {{ c.naf or '' }}">{{ icon('building', 14) }} {{ c.naf_label or c.naf }}</span>{% endif %}
       {% if c.tranche_effectif|tranche %}<span class="tag">{{ icon('users', 14) }} {{ c.tranche_effectif|tranche }}</span>{% endif %}
       {% if c.city %}<span class="tag">{{ icon('pin', 14) }} {{ c.city|title }}</span>{% endif %}
-      {% if c.siren %}<span class="tag">{{ icon('file', 14) }} SIREN {{ c.siren }}</span>{% endif %}
-      {% if c.is_former_client %}<span class="tag">{{ icon('award', 14) }} ancien client</span>{% endif %}
+      {% if c.siren %}<span class="tag hide-m">{{ icon('file', 14) }} SIREN {{ c.siren }}</span>{% endif %}
     </div>
   </div>
-  <div class="right">
-    {{ st(c.stage) }}
-    {% if c.score is not none %}<div class="score-ring" style="--v:{{ c.score }}" title="Note de pertinence sur 100"><span>{{ c.score }}<small>/100</small></span></div>{% endif %}
-  </div>
-</div>
+  {% if c.score is not none %}<div class="score-ring {{ 'hi' if c.score >= 60 }}" style="--v:{{ c.score }}" title="Note de pertinence sur 100"><span>{{ c.score }}<small>/100</small></span></div>{% endif %}
+</header>
 
 {% if c.stage == 'oppose' %}<div class="alert err">{{ icon('ban') }}<div><b>Ne pas appeler.</b> Cette entreprise a demandé à ne plus être contactée.</div></div>{% endif %}
 {% if c.stage == 'transmis' %}<div class="alert ok">{{ icon('send') }}<div>Transmise à un chargé de contrat. Elle apparaît sur sa page « Ma journée ».</div></div>{% endif %}
+{% if c.stage == 'gagne' and c.deal_amount %}<div class="alert ok">{{ icon('award') }}<div><b>Mission signée</b>{{ ' : ' ~ c.deal_mission if c.deal_mission }} · {{ c.deal_amount|money }}</div></div>{% endif %}
 
 <div class="grid split">
   <div class="stack">
     <section class="card call-card" id="appel">
       <div class="call-top">
-        <div>
+        <div class="call-who">
           <div class="eyebrow">Standard</div>
-          {% if c.phone %}<a class="phone" href="tel:{{ c.phone|replace(' ', '') }}" onclick="startTimer()">{{ icon('phone', 22) }} {{ c.phone }}</a>
-          {% else %}<div class="muted" style="font-size:15px;margin-top:4px">Pas encore de numéro. Ajoute-le dans « Infos de la fiche ».</div>{% endif %}
+          {% if c.phone %}<a class="phone" href="tel:{{ tel }}" data-start-timer>{{ c.phone }}</a>
+          {% else %}<p class="muted m0">Pas encore de numéro. <a href="#infos">Ajoute-le</a> si tu le trouves.</p>{% endif %}
           <div class="who">
-            {% if c.dirigeant %}Dirigeant : {{ c.dirigeant }}{% endif %}
-            {% if c.website %}{{ ' · ' if c.dirigeant }}<a href="{{ c.website if c.website.startswith('http') else 'https://' ~ c.website }}" target="_blank" rel="noopener">{{ c.website.replace('https://', '').replace('http://', '').rstrip('/') }}</a>{% endif %}
+            {% if c.dirigeant %}<span>{{ icon('user', 14) }} {{ c.dirigeant }}</span>{% endif %}
+            {% if c.website %}<a href="{{ c.website if c.website.startswith('http') else 'https://' ~ c.website }}" target="_blank" rel="noopener">{{ icon('globe', 14) }} {{ c.website.replace('https://', '').replace('http://', '').replace('www.', '').rstrip('/') }}</a>{% endif %}
           </div>
         </div>
-        <div class="timer-box" id="timer-box">
-          <span class="rec" aria-hidden="true"></span>
-          <span class="timer" id="timer" aria-live="off">00:00</span>
-          <button type="button" class="sm light" id="timer-btn" onclick="toggleTimer()">{{ icon('play', 14) }} Chrono</button>
+        <div class="call-actions">
+          {% if c.phone %}<a class="btn dev call-btn hide-m" href="tel:{{ tel }}" data-start-timer>{{ icon('phone', 18) }} Appeler</a>{% endif %}
+          <div class="timer-box" id="timer-box">
+            <span class="rec" aria-hidden="true"></span>
+            <span class="timer" id="timer" aria-live="off">00:00</span>
+            <button type="button" class="sm light" id="timer-btn" aria-label="Démarrer ou arrêter le chrono">{{ icon('clock', 14) }}<span class="t-start">Chrono</span><span class="t-stop">Stop</span></button>
+          </div>
         </div>
       </div>
+
       <div class="call-body">
-        {% if ai.speech %}
-        <p class="script-label"><span>{{ icon('message', 16) }} Ce que tu peux dire</span><button type="button" class="sm ghost" onclick="copyText('speech', this)">{{ icon('copy', 14) }} Copier</button></p>
-        <div class="script" id="speech">{{ ai.speech }}</div>
-        {% endif %}
-        {% if ai.objection %}
-        <p class="script-label mt"><span>{{ icon('shield', 16) }} Si on te répond…</span></p>
-        <div class="script objection">{{ ai.objection }}</div>
-        {% endif %}
-        {% if ai.missions %}
-        <p class="script-label mt"><span>{{ icon('bulb', 16) }} Missions à proposer</span></p>
-        <div class="chips">{% for m in ai.missions %}<span class="chip">{{ m|capitalize }}</span>{% endfor %}</div>
-        {% endif %}
-        {% if not (ai.speech or ai.objection or ai.missions) %}
-        <div class="alert info m0">{{ icon('sparkles') }}<div>Le speech sera préparé par l'IA pendant la nuit. En attendant, présente la Numeris et demande qui s'occupe de l'informatique.</div></div>
+        {% if ai.speech or ai.objection or ai.missions %}
+        <details class="script-wrap" open>
+          <summary>{{ icon('message', 16) }} Ce que tu peux dire {{ icon('chevron', 16, 'chev') }}</summary>
+          {% if ai.speech %}<div class="script" id="speech">{{ ai.speech }}</div>
+          <button type="button" class="sm ghost copy" data-copy="#speech">{{ icon('copy', 14) }} Copier</button>{% endif %}
+          {% if ai.objection %}<p class="script-label">{{ icon('shield', 15) }} Si on te répond…</p><div class="script objection">{{ ai.objection }}</div>{% endif %}
+          {% if ai.missions %}<p class="script-label">{{ icon('bulb', 15) }} Missions à proposer</p>
+          <div class="chips">{% for m in ai.missions %}<span class="chip">{{ m|capitalize }}</span>{% endfor %}</div>{% endif %}
+        </details>
+        {% else %}
+        <div class="tip">{{ icon('sparkles') }}<div><b>Pas encore de speech.</b> Présente-toi (étudiant ISEP, Numeris), demande qui s'occupe de l'informatique et propose un échange de 15 minutes.</div></div>
         {% endif %}
 
-        <form method="post" action="/leads/{{ c.id }}/call" class="mt" style="border-top:1px solid var(--bord);padding-top:18px">
+        <form method="post" action="/leads/{{ c.id }}/call" class="call-form" id="call-form" data-result-form>
           <h2>Comment s'est passé l'appel ?</h2>
-          <fieldset class="results" style="border:0;padding:0;margin:12px 0 0">
+          <fieldset class="results">
             <legend class="sr-only">Résultat de l'appel</legend>
             {% for k, l in RESULTS %}
-            <label class="r-{{ k }}"><input type="radio" name="result" value="{{ k }}" required><span class="opt">{{ icon(RESULT_ICONS[k], 22) }}{{ l }}</span></label>
+            <label class="r-{{ k }}"><input type="radio" name="result" value="{{ k }}" required><span class="opt">{{ icon(RESULT_ICONS[k], 22) }}<span>{{ l }}</span></span></label>
             {% endfor %}
           </fieldset>
-          <label for="note">Notes <span class="hint">Ce qui a été dit, les besoins, les objections. L'IA s'en sert pour s'améliorer.</span></label>
-          <textarea id="note" name="note" placeholder="Ex : la secrétaire dit que le neveu du gérant gère l'informatique, rappeler en janvier."></textarea>
-          <div class="row">
-            <div><label for="next_at">Rappeler le <span class="hint">Optionnel</span></label><input id="next_at" type="datetime-local" name="next_at"></div>
-            <input type="hidden" name="duration_s" id="duration_s">
-            <div class="shrink grow-m"><button class="dev big">{{ icon('check') }} Enregistrer l'appel</button></div>
+
+          <div class="reveal" data-show-for="injoignable rappeler" hidden>
+            <label for="next_at">Quand rappeler ?</label>
+            <div class="chips quick">{% for ch in chips %}<button type="button" class="chip-btn" data-set="#next_at" data-value="{{ ch.value }}">{{ ch.label }}</button>{% endfor %}</div>
+            <input id="next_at" type="datetime-local" name="next_at" class="mt-s">
           </div>
+
+          <div class="reveal win" data-show-for="interesse" hidden>
+            <p class="win-title">{{ icon('flame', 16) }} Bien joué. À qui on la transmet ?</p>
+            <label for="call-charge">Chargé de contrat</label>
+            <select id="call-charge" name="charge_id">
+              <option value="">Plus tard (je la garde « Intéressée »)</option>
+              {% for u in charges %}<option value="{{ u.id }}">{{ u.name }} ({{ ROLES[u.role] }})</option>{% endfor %}
+            </select>
+            <label for="call-msg">Pour le chargé <span class="hint">Besoin, budget évoqué, meilleur moment</span></label>
+            <textarea id="call-msg" name="message" rows="2" placeholder="Ex : 12 postes sous Windows 10, veut un devis avant fin janvier."></textarea>
+          </div>
+
+          <label for="note">Notes <span class="hint">Ce qui a été dit. L'IA s'en sert pour progresser.</span></label>
+          <textarea id="note" name="note" rows="3" placeholder="Ex : la secrétaire dit que le neveu du gérant gère l'informatique."></textarea>
+          <input type="hidden" name="duration_s" id="duration_s">
+          {% if suite %}<input type="hidden" name="chain" value="1">{% endif %}
+          <button class="dev big block mt" data-submit-label='{"": "{{ 'Enregistrer et passer à la suivante' if suite else 'Enregistrer l’appel' }}", "interesse": "{{ 'Enregistrer, transmettre et continuer' if suite else 'Enregistrer et transmettre' }}"}'>{{ icon('check') }}<span>Enregistrer</span></button>
         </form>
       </div>
     </section>
@@ -96,11 +124,11 @@
     </section>
 
     <section class="card">
-      <div class="card-head">{{ head('clock', 'Historique') }}</div>
+      <div class="card-head">{{ head('clock', 'Historique', (history|length ~ ' échange' ~ ('s' if history|length > 1)) if history else '') }}</div>
       {% if history %}
       <ul class="timeline">
         {% for i in history %}
-        <li class="{{ i.kind }}"><span class="dot"></span>
+        <li class="{{ i.kind }} {{ i.result or '' }}"><span class="dot"></span>
           <b>{{ RESULT_LABELS.get(i.result) if i.result else {'transmission': 'Transmise', 'note': 'Note'}.get(i.kind, i.kind|capitalize) }}</b>
           <span class="muted">· {{ i.author or 'IA' }} · {{ i.created_at|dt }}{% if i.duration_s %} · {{ i.duration_s|duration }}{% endif %}</span>
           {% if i.note %}<div class="note">{{ i.note }}</div>{% endif %}</li>
@@ -111,32 +139,49 @@
   </div>
 
   <div class="stack">
-    <section class="card" id="transmettre">
-      <div class="card-head">{{ head('send', 'Transmettre', 'À un chargé de contrat, quand c\'est intéressé', 'vert') }}</div>
+    {% if c.stage in ('interesse', 'transmis', 'gagne') %}
+    <section class="card accent-vert" id="transmettre">
+      <div class="card-head">{{ head('send', 'Transmettre', 'À un chargé de contrat', 'vert') }}</div>
       <form method="post" action="/leads/{{ c.id }}/transmit">
-        <label for="charge_id" style="margin-top:0">Chargé de contrat</label>
+        <label for="charge_id" class="first">Chargé de contrat</label>
         <select id="charge_id" name="charge_id" required>
           <option value="">Choisir…</option>
-          {% for u in users if u.role in ('charge', 'bureau') %}<option value="{{ u.id }}" {{ 'selected' if u.id == c.charge_id }}>{{ u.name }} ({{ ROLES[u.role] }})</option>{% endfor %}
+          {% for u in charges %}<option value="{{ u.id }}" {{ 'selected' if u.id == c.charge_id }}>{{ u.name }} ({{ ROLES[u.role] }})</option>{% endfor %}
         </select>
         <label for="message">Message <span class="hint">Besoin, budget évoqué, meilleur moment pour rappeler</span></label>
-        <textarea id="message" name="message" style="min-height:80px"></textarea>
-        <button class="ok block mt-s">{{ icon('send', 16) }} Transmettre</button>
+        <textarea id="message" name="message" rows="2"></textarea>
+        <button class="ok block mt-s">{{ icon('send', 16) }} {{ 'Transmettre à nouveau' if c.stage == 'transmis' else 'Transmettre' }}</button>
       </form>
       {% if c.stage in ('transmis', 'interesse') %}
-      <form method="post" action="/leads/{{ c.id }}/outcome" style="border-top:1px solid var(--bord);margin-top:16px;padding-top:4px">
-        <label for="reason">Et alors, signée ?</label>
-        <input id="reason" name="reason" placeholder="Motif, en cas de refus">
-        <div class="form-actions" style="margin-top:10px">
-          <button name="outcome" value="gagne" class="ok">{{ icon('award', 16) }} Mission signée</button>
-          <button name="outcome" value="perdu" class="light">Refus</button>
+      <form method="post" action="/leads/{{ c.id }}/outcome" class="outcome">
+        <p class="label first">Et alors, signée ?</p>
+        <div class="row">
+          <div><label for="o-mission">Mission</label>
+            <input id="o-mission" name="mission" list="missions" placeholder="Ex : renouvellement de postes"></div>
+          <div class="shrink" style="min-width:120px"><label for="o-amount">Montant (€)</label><input id="o-amount" name="amount" inputmode="decimal" placeholder="1 500"></div>
         </div>
+        <datalist id="missions">{% for p in prices %}<option value="{{ p.mission }}">{% endfor %}</datalist>
+        <label for="reason">Motif en cas de refus</label>
+        <input id="reason" name="reason" placeholder="Ex : budget repoussé à septembre">
+        <div class="form-actions"><button name="outcome" value="gagne" class="ok">{{ icon('award', 16) }} Mission signée</button>
+          <button name="outcome" value="perdu" class="light">Refus</button></div>
       </form>
       {% endif %}
     </section>
+    {% endif %}
+
+    {% if prices %}
+    <details class="card prices-card" {{ 'open' if c.stage in ('interesse', 'transmis') }}>
+      <summary class="card-head m0">{{ head('euro', 'Grille de prix', 'Fixée par le bureau, pour répondre « combien ça coûte ? »') }}{{ icon('chevron', 18, 'chev') }}</summary>
+      <ul class="prices">
+        {% for p in prices %}<li><div><b>{{ p.mission }}</b>{% if p.note %}<span>{{ p.note }}</span>{% endif %}</div>
+          <em>{% if p.price_min and p.price_max and p.price_min != p.price_max %}{{ p.price_min|money }} à {{ p.price_max|money }}{% elif p.price_min or p.price_max %}{{ (p.price_min or p.price_max)|money }}{% else %}sur devis{% endif %}{% if p.unit %} <small>/ {{ p.unit }}</small>{% endif %}</em></li>{% endfor %}
+      </ul>
+    </details>
+    {% endif %}
 
     <section class="card">
-      <div class="card-head">{{ head('trend', 'Pourquoi cette note') }}</div>
+      <div class="card-head">{{ head('target', 'Pourquoi cette note') }}</div>
       {% if details %}
       <ul class="score-lines">
         {% for d in details %}<li><span>{{ d.label }}</span><b>+{{ d.points }}</b><div class="bar"><i style="width:{{ [d.points * 4, 100]|min }}%"></i></div></li>{% endfor %}
@@ -158,17 +203,18 @@
       {% else %}<p class="muted m0">Aucun contact nominatif pour l'instant.</p>{% endfor %}
       <details class="fold"><summary>{{ icon('plus', 16) }} Ajouter un contact</summary>
         <form method="post" action="/leads/{{ c.id }}/contact">
-          <label for="ct-name">Nom</label><input id="ct-name" name="name" required>
+          <label for="ct-name">Nom</label><input id="ct-name" name="name" required autocomplete="off">
           <label for="ct-role">Fonction</label><input id="ct-role" name="role" placeholder="Ex : gérante, office manager">
           <div class="row"><div><label for="ct-phone">Téléphone pro</label><input id="ct-phone" name="phone" type="tel"></div>
             <div><label for="ct-mail">Email pro</label><input id="ct-mail" name="email" type="email"></div></div>
-          <label for="ct-src">D'où vient ce contact ? <span class="hint">Obligatoire (RGPD)</span></label><input id="ct-src" name="source" required placeholder="Ex : appel au standard, site web, salon">
+          <label for="ct-src">D'où vient ce contact ? <span class="hint">Obligatoire (RGPD)</span></label>
+          <select id="ct-src" name="source" required><option>Appel au standard</option><option>Site web de l'entreprise</option><option>Échange direct</option><option>Salon ou événement</option><option>Recommandation</option><option>LinkedIn (consulté à la main)</option></select>
           <button class="light mt-s">Ajouter le contact</button>
         </form>
       </details>
     </section>
 
-    <details class="card" {{ 'open' if not c.phone }}>
+    <details class="card" id="infos" {{ 'open' if not c.phone }}>
       <summary class="card-head m0">{{ head('pencil', 'Infos de la fiche', 'Étape, numéro, site, suivi') }}{{ icon('chevron', 18, 'chev') }}</summary>
       <form method="post" action="/leads/{{ c.id }}/update">
         <label for="f-stage">Étape</label>
@@ -176,7 +222,7 @@
         <label for="f-owner">Suivie par</label>
         <select id="f-owner" name="owner_id"><option value="">Personne</option>{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == c.owner_id }}>{{ u.name }}</option>{% endfor %}</select>
         <label for="f-phone">Standard</label><input id="f-phone" name="phone" type="tel" value="{{ c.phone or '' }}">
-        <label for="f-web">Site web</label><input id="f-web" name="website" value="{{ c.website or '' }}">
+        <label for="f-web">Site web</label><input id="f-web" name="website" value="{{ c.website or '' }}" inputmode="url">
         <label for="f-next">Prochaine action</label><input id="f-next" type="datetime-local" name="next_at" value="{{ (c.next_action_at or '')[:16] }}">
         <div class="form-actions"><button class="soft">Enregistrer</button></div>
       </form>
@@ -185,35 +231,17 @@
 
     <div class="danger-zone">
       <p>L'entreprise ne veut plus être appelée ? Elle sera bloquée pour toujours, même lors des prochaines recherches.</p>
-      <form method="post" action="/leads/{{ c.id }}/oppose" onsubmit="return confirm('Ajouter cette entreprise à la liste d\'opposition ? Elle ne sera plus jamais proposée.')">
+      <form method="post" action="/leads/{{ c.id }}/oppose" data-confirm="Ajouter cette entreprise à la liste d'opposition ? Elle ne sera plus jamais proposée.">
         <button class="danger sm">{{ icon('ban', 16) }} Ne plus jamais contacter</button>
       </form>
     </div>
   </div>
 </div>
 {% endblock %}
-{% block scripts %}
-<script>
-let t0 = null, tick = null, elapsed = 0;
-const box = document.getElementById('timer-box'), btn = document.getElementById('timer-btn');
-const PLAY = btn.innerHTML, STOP = '<svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg> Arrêter';
-function fmt(s) { return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
-function startTimer() {
-  if (tick) return;
-  t0 = Date.now() - elapsed * 1000;
-  box.classList.add('running'); btn.innerHTML = STOP;
-  tick = setInterval(() => {
-    elapsed = Math.round((Date.now() - t0) / 1000);
-    document.getElementById('timer').textContent = fmt(elapsed);
-    document.getElementById('duration_s').value = elapsed;
-  }, 1000);
-}
-function stopTimer() { clearInterval(tick); tick = null; box.classList.remove('running'); btn.innerHTML = PLAY; }
-function toggleTimer() { tick ? stopTimer() : startTimer(); }
-function copyText(id, b) {
-  navigator.clipboard && navigator.clipboard.writeText(document.getElementById(id).innerText).then(() => {
-    const old = b.innerHTML; b.textContent = 'Copié'; setTimeout(() => b.innerHTML = old, 1500);
-  });
-}
-</script>
+
+{% block mobbar %}
+<nav class="action-bar" aria-label="Actions d'appel">
+  {% if c.phone %}<a class="btn dev" href="tel:{{ tel }}" data-start-timer>{{ icon('phone', 20) }} Appeler</a>{% endif %}
+  <a class="btn {{ 'light' if c.phone else 'dev' }}" href="#call-form">{{ icon('pencil', 18) }} Noter l'appel</a>
+</nav>
 {% endblock %}

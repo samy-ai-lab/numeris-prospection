@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% from "_macros.html" import head %}
+{% block title %}Connexions · Numeris Prospection{% endblock %}
+{% block content %}
+{% set m = worker.machine or {} %}
+{% set services = cards|rejectattr('id', 'equalto', 'ollama')|list %}
+{% set ollama = cards|selectattr('id', 'equalto', 'ollama')|first %}
+<div class="page-head">
+  <div><h1>Connexions</h1>
+    <p class="lead-text">Les sources que la recherche de nuit utilise, et le PC qui la fait tourner. Les clés sont chiffrées et envoyées au PC automatiquement : rien à recopier à la main.</p></div>
+  <div class="ready-badge"><b>{{ ready }}</b> sur {{ services|length }} services prêts</div>
+</div>
+
+<!-- ------------------------------------------------------------ PC de nuit -->
+<section class="card pc-card {{ 'online' if worker.online else 'offline' }}" id="pc">
+  <div class="pc-top">
+    <div class="pc-status">
+      <span class="pulse"></span>
+      <div>
+        <div class="eyebrow">PC de nuit</div>
+        <h2>{% if worker.online %}En ligne{% if worker.state == 'recherche' %}, recherche en cours{% elif worker.state == 'fiches' %}, écrit les fiches{% endif %}{% elif worker.seen_at %}Hors ligne{% else %}Pas encore installé{% endif %}</h2>
+        <p class="m0">{% if worker.seen_at %}Dernier signal {{ worker.age_s|ago }}{% if m.host %} · {{ m.host }}{% endif %}{% if worker.detail %} · {{ worker.detail }}{% endif %}
+          {% else %}Installe le PC en 3 étapes ci-dessous (Windows, Mac ou Linux).{% endif %}</p>
+      </div>
+    </div>
+    <form method="post" action="/connexions/run" class="pc-run">
+      <select name="pipeline_id" aria-label="Recherche à lancer">
+        <option value="">Toutes les recherches actives</option>
+        {% for p in pipes %}<option value="{{ p.id }}">{{ p.name }}{{ '' if p.active else ' (inactive)' }}</option>{% endfor %}
+      </select>
+      <button class="inv">{{ icon('play', 15) }} Lancer maintenant</button>
+    </form>
+  </div>
+  {% if worker.run_request %}
+  <div class="pc-pending">{{ icon('clock', 15) }} Demande en attente ({{ worker.run_request.by }}, {{ worker.run_request.at|dt }}) : le PC la prendra à son prochain signal.
+    <form method="post" action="/connexions/run/cancel" class="inline"><button class="sm ghost-inv">Annuler</button></form></div>
+  {% endif %}
+
+  <div class="pc-grid">
+    <div class="pc-facts">
+      <div><span>Machine</span><b>{{ m.os or '-' }}</b></div>
+      <div><span>Mémoire</span><b>{{ (m.ram_gb|string|replace('.0', '')|replace('.', ',') ~ ' Go') if m.ram_gb else '-' }}</b></div>
+      <div><span>Carte graphique</span><b>{{ m.gpu or ('aucune détectée' if m else '-') }}{% if m.vram_gb %} · {{ m.vram_gb|string|replace('.0', '')|replace('.', ',') }} Go{% endif %}</b></div>
+      <div><span>IA locale</span><b>{% if worker.ollama_ok %}{{ worker.model or '-' }}{% elif worker.seen_at %}Ollama ne répond pas{% else %}-{% endif %}</b></div>
+    </div>
+    {% if last_run %}<a class="pc-last" href="/runs/{{ last_run.id }}"><span class="ok-dot {{ '' if last_run.status == 'ok' else 'err' }}"></span><div><b>Dernière recherche</b> {{ last_run.finished_at|dt }}<span class="muted">{{ last_run.pname or 'Recherche' }} · {{ last_run.created }} nouvelle{{ 's' if last_run.created != 1 }}</span></div>{{ icon('chevron', 16, 'chev') }}</a>{% endif %}
+  </div>
+
+  <div class="pc-cols">
+    <form method="post" action="/connexions/ollama" class="pc-model">
+      <p class="label first">Modèle d'IA {% if reco %}<span class="pill plain interesse">conseillé pour ce PC : {{ reco }}</span>{% endif %}</p>
+      <div class="models">
+        {% for md in models %}
+        <label class="model {{ 'reco' if md.name == reco }}"><input type="radio" name="OLLAMA_MODEL" value="{{ md.name }}" {{ 'checked' if md.name == current_model }}>
+          <span><b>{{ md.name }}</b><em>{{ md.quality }}</em><small>{{ md.for }} · {{ md.size_gb|string|replace('.', ',') }} Go</small>
+            {% if worker.models and md.name not in worker.models %}<small class="warn">pas encore téléchargé sur le PC</small>{% endif %}</span></label>
+        {% endfor %}
+      </div>
+      <input type="hidden" name="OLLAMA_URL" value="{{ (ollama.fields|selectattr('key', 'equalto', 'OLLAMA_URL')|first).value }}">
+      <button class="soft mt-s">Enregistrer le modèle</button>
+      <p class="muted mt-s m0">Le PC télécharge le modèle à l'installation. Pour en changer ensuite : <code>ollama pull nom-du-modèle</code>.</p>
+    </form>
+
+    <form method="post" action="/connexions/night" class="pc-night">
+      <p class="label first">Heures de travail automatiques</p>
+      <label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if night.enabled }}> Lancer tout seul chaque nuit</label>
+      <div class="row">
+        <div><label for="n-start">De</label><input id="n-start" type="time" name="start" value="{{ night.start }}"></div>
+        <div><label for="n-end">À</label><input id="n-end" type="time" name="end" value="{{ night.end }}"></div>
+      </div>
+      <button class="soft mt-s">Enregistrer</button>
+    </form>
+  </div>
+
+  <details class="install" {{ 'open' if not worker.seen_at }}>
+    <summary>{{ icon('cpu', 16) }} Installer ou réinstaller le PC de nuit {{ icon('chevron', 16, 'chev') }}</summary>
+    <ol class="install-steps">
+      <li><b>Installe Ollama</b> (l'IA locale, gratuite) : <a href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com/download {{ icon('external', 13) }}</a>, puis <b>Python 3.11 ou plus</b> : <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org {{ icon('external', 13) }}</a> (sur Windows, coche « Add Python to PATH »).</li>
+      <li><b>Récupère le dossier du projet</b> (le même que sur GitHub) et ouvre un terminal dedans.</li>
+      <li><b>Lance l'assistant</b> avec cette commande. Il détecte la machine, choisit le modèle, le télécharge, teste tout et lance le mode veille :
+        <div class="cmd"><code id="cmd">python -m worker.setup --url {{ base_url }} --key {{ worker_key }}</code><button type="button" class="sm light" data-copy="#cmd">{{ icon('copy', 14) }} Copier</button></div>
+        <p class="muted m0">Sur Windows, tu peux aussi double-cliquer sur <code>worker\installer-windows.bat</code> ; sur Mac ou Linux, lancer <code>sh worker/installer-mac-linux.sh</code>. Cette commande contient la clé du PC : ne la partage pas.</p></li>
+    </ol>
+    <form method="post" action="/connexions/key" data-confirm="Créer une nouvelle clé ? L'ancien PC ne pourra plus se connecter tant qu'il n'aura pas été réinstallé." class="mt-s">
+      <button class="sm ghost">{{ icon('refresh', 14) }} Changer la clé du PC</button>
+    </form>
+  </details>
+</section>
+
+<!-- ------------------------------------------------------------ services -->
+<h2 class="section-title">Sources de données</h2>
+<div class="svc-grid">
+  {% for s in services %}
+  <section class="card svc {{ s.status }}" id="{{ s.id }}">
+    <header class="svc-head">
+      <span class="svc-ic">{{ icon(s.icon, 20) }}</span>
+      <div class="t"><h3>{{ s.name }}</h3><span class="muted">{{ s.by }}</span></div>
+      <span class="svc-state">{% if s.status == 'ready' %}{{ icon('check', 14) }} Prêt{% else %}{{ icon('key', 14) }} Clé à ajouter{% endif %}</span>
+    </header>
+    <p class="svc-what">{{ s.what }}</p>
+    <div class="svc-meta"><span class="price">{{ s.price }}</span>
+      {% for u in s.used_by %}<span class="chip">{{ u }}</span>{% endfor %}</div>
+
+    {% if s.steps %}
+    <details class="fold steps" {{ 'open' if s.status == 'missing' }}>
+      <summary>{{ icon('chevron', 16, 'chev') }} Où trouver {{ 'les identifiants' if s.fields|length > 1 else 'la clé' }}</summary>
+      <ol>{% for st in s.steps %}<li>{{ st }}</li>{% endfor %}</ol>
+      {% if s.link %}<a class="btn sm light" href="{{ s.link }}" target="_blank" rel="noopener">Ouvrir le site {{ icon('external', 13) }}</a>{% endif %}
+    </details>
+    {% elif s.link %}<a class="svc-link" href="{{ s.link }}" target="_blank" rel="noopener">Documentation {{ icon('external', 13) }}</a>{% endif %}
+
+    {% if s.fields %}
+    <form method="post" action="/connexions/{{ s.id }}" class="svc-form" autocomplete="off">
+      {% for f in s.fields %}
+        {% if f.kind == 'bool' %}
+        <label class="check"><input type="checkbox" name="{{ f.key }}" value="1" {{ 'checked' if f.value in ('1', 'true', 'oui') }}> {{ f.label }}</label>
+        {% if f.help %}<p class="hint m0">{{ f.help }}</p>{% endif %}
+        {% else %}
+        <label for="{{ s.id }}-{{ f.key }}">{{ f.label }}{% if f.from_env %} <span class="hint">lue dans les variables Vercel</span>{% endif %}</label>
+        <input id="{{ s.id }}-{{ f.key }}" name="{{ f.key }}" {% if f.kind == 'secret' %}type="password" placeholder="{{ f.value or 'Colle la clé ici' }}" autocomplete="new-password"{% elif f.kind == 'number' %}type="number" min="0" step="any" value="{{ f.value }}"{% else %}value="{{ f.value }}"{% endif %} spellcheck="false">
+        {% if f.kind == 'secret' and f.has %}<span class="hint">Enregistrée. Laisse vide pour la garder.</span>{% endif %}
+        {% endif %}
+      {% endfor %}
+      <div class="form-actions"><button class="soft">Enregistrer</button>
+        <button type="button" class="light" data-test="{{ s.id }}">{{ icon('zap', 15) }} Tester</button></div>
+    </form>
+    {% else %}
+    <div class="form-actions"><button type="button" class="light" data-test="{{ s.id }}">{{ icon('zap', 15) }} Tester</button></div>
+    {% endif %}
+    {% if s.id == 'website' %}<input class="mt-s" id="test-arg-website" placeholder="Adresse à tester (ex : www.exemple.fr)" inputmode="url">{% endif %}
+    <div class="test-out" id="test-{{ s.id }}" role="status" hidden></div>
+  </section>
+  {% endfor %}
+</div>
+
+<section class="card note-card">
+  {{ head('shield', 'Ce qui n\'est pas automatisé, volontairement') }}
+  <p class="m0 mt-s">LinkedIn reste en consultation manuelle (pas de robot ni de comptes multiples : la CNIL a sanctionné KASPR en 2024 pour ce type de collecte). Les bases de numéros de portable nominatifs ne sont pas utilisées. Tout contact ajouté garde sa source, et l'opposition bloque l'entreprise pour toujours.</p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-test]');
+  if (!b) return;
+  const id = b.dataset.test, out = document.getElementById('test-' + id);
+  const arg = document.getElementById('test-arg-' + id);
+  out.hidden = false; out.className = 'test-out wait'; out.textContent = 'Test en cours…';
+  b.disabled = true;
+  try {
+    const body = new FormData(); if (arg) body.append('arg', arg.value);
+    const r = await fetch('/connexions/' + id + '/test', { method: 'POST', body });
+    const j = await r.json();
+    out.className = 'test-out ' + (j.ok ? 'ok' : 'err'); out.textContent = j.message;
+  } catch (err) { out.className = 'test-out err'; out.textContent = 'Le test n’a pas pu être lancé.'; }
+  b.disabled = false;
+});
+</script>
+{% endblock %}

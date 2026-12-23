@@ -103,9 +103,52 @@ def duration(seconds) -> str:
     return f"{s // 60} min {s % 60:02d}" if s >= 60 else f"{s} s"
 
 
+def _now_paris() -> datetime:
+    return datetime.now(timezone.utc).astimezone(PARIS)
+
+
+def reminder_chips() -> list[dict]:
+    """Raccourcis de rappel : valeurs prêtes pour un champ datetime-local (heure de Paris)."""
+    now = _now_paris().replace(second=0, microsecond=0, tzinfo=None)
+    from datetime import timedelta
+    def at(d, h, m=0):
+        return d.replace(hour=h, minute=m)
+    later = now + timedelta(hours=2)
+    later = later.replace(minute=0) if later.minute < 30 else (later + timedelta(hours=1)).replace(minute=0)
+    tomorrow = now + timedelta(days=1)
+    mon = now + timedelta(days=(7 - now.weekday()) or 7)
+    chips = []
+    if 8 <= later.hour <= 18:
+        chips.append(("Dans 2 h", later))
+    chips += [("Demain 10 h", at(tomorrow, 10)), ("Demain 14 h", at(tomorrow, 14)),
+              ("Lundi 10 h", at(mon, 10)), ("Dans 1 semaine", at(now + timedelta(days=7), 10))]
+    return [{"label": l, "value": v.strftime("%Y-%m-%dT%H:%M")} for l, v in chips]
+
+
+def money(v) -> str:
+    if v in (None, ""):
+        return ""
+    v = float(v)
+    s = f"{v:,.0f}" if v == int(v) else f"{v:,.2f}"
+    return s.replace(",", "\u202f").replace(".", ",") + " €"
+
+
+def ago(seconds) -> str:
+    if seconds is None:
+        return "jamais"
+    s = int(seconds)
+    if s < 90:
+        return "à l'instant"
+    if s < 3600:
+        return f"il y a {s // 60} min"
+    if s < 86400:
+        return f"il y a {s // 3600} h"
+    return f"il y a {s // 86400} j"
+
+
 def register(env) -> None:
     env.filters.update(dt=friendly, day=lambda v: friendly(v, False), tranche=tranche, initials=initials,
-                       hue=avatar_hue, duration=duration, due=is_due)
+                       hue=avatar_hue, duration=duration, due=is_due, money=money, ago=ago)
     env.globals.update(greeting=greeting, long_date=long_date, icon=icon, RESULT_ICONS=RESULT_ICONS)
 
 
@@ -155,6 +198,17 @@ ICONS = {
     "list": '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
     "trash": '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
     "mail": '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/>',
+    "plug": '<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+    "cpu": '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/>',
+    "zap": '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+    "target": '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+    "euro": '<path d="M4 10h12M4 14h9M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2"/>',
+    "layers": '<path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
+    "external": '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    "refresh": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+    "skip": '<path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/>',
+    "flame": '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+    "eye-off": '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M2 2l20 20"/>',
 }
 RESULT_ICONS = {"injoignable": "phone-missed", "rappeler": "clock", "pas_interesse": "thumb-down",
                 "interesse": "thumb-up", "oppose": "ban"}

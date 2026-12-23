@@ -148,6 +148,17 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS prices (
+    id INTEGER PRIMARY KEY,
+    mission TEXT NOT NULL,       -- ex. Installation d'un poste
+    unit TEXT,                   -- ex. par poste, par demi-journée
+    price_min REAL,
+    price_max REAL,
+    note TEXT,                   -- ce qui est compris, marge de négociation
+    sort INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1
+);
 """
 
 STAGES = [
@@ -196,12 +207,30 @@ def connect(path: Path | str | None = None):
     return conn
 
 
+# Colonnes ajoutées après la V1 : ajoutées automatiquement aux bases existantes.
+MIGRATIONS = [
+    ("companies", "deal_amount", "REAL"),        # montant signé (chargé de contrat)
+    ("companies", "deal_mission", "TEXT"),       # mission signée
+]
+
+
+def _columns(conn, table: str) -> set[str]:
+    if is_postgres(conn):
+        rows = conn.execute("SELECT column_name FROM information_schema.columns WHERE table_name=?", (table,)).fetchall()
+        return {r[0] for r in rows}
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
 def init(conn) -> None:
     if is_postgres(conn):
         conn.executescript(SCHEMA.replace("id INTEGER PRIMARY KEY", "id SERIAL PRIMARY KEY"))
-        return
-    conn.executescript(SCHEMA)
-    conn.commit()
+    else:
+        conn.executescript(SCHEMA)
+    for table, col, kind in MIGRATIONS:
+        if col not in _columns(conn, table):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+    if not is_postgres(conn):
+        conn.commit()
 
 
 @contextmanager

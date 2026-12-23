@@ -9,9 +9,12 @@
 Le PC ne touche jamais la base : il passe uniquement par l'API, avec la clé NUMERIS_WORKER_KEY.
 
 Utilisation :
-    python -m worker.run_nightly              # tout
+    python -m worker                          # mode veille (conseillé) : reste allumé, lance la nuit
+                                              # tout seul et répond au bouton « Lancer maintenant »
+    python -m worker.run_nightly              # une passe complète, puis s'arrête
     python -m worker.run_nightly --only fiches
     python -m worker.run_nightly --until 06:00
+    python -m worker.run_nightly --check      # vérifie la connexion, la machine et l'IA
 """
 from __future__ import annotations
 
@@ -28,9 +31,12 @@ import httpx
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app.connectors import ollama  # noqa: E402
+from app.connectors import config, ollama  # noqa: E402
 from app.pipeline import engine  # noqa: E402
 from app.pipeline.nodes import Ctx  # noqa: E402
+from worker import machine  # noqa: E402
+
+VERSION = "1.1"
 
 log = logging.getLogger("numeris.nuit")
 
@@ -87,11 +93,22 @@ def past(until: time | None) -> bool:
     return until <= now < time(12, 0) if until < time(12, 0) else now >= until
 
 
-def run_pipelines(api: Api, until: time | None = None) -> list[dict]:
+def apply_config(jobs: dict) -> None:
+    """Clés et réglages saisis dans la page Connexions de l'appli (prioritaires sur worker/.env)."""
+    cfg = jobs.get("config") or {}
+    if cfg:
+        local = {k: os.environ[k] for k in ("OLLAMA_URL",) if os.environ.get(k)}
+        config.set_values({**cfg, **local})   # l'adresse d'Ollama reste celle de la machine
+
+
+def run_pipelines(api: Api, until: time | None = None, only: list[int] | None = None) -> list[dict]:
     jobs = api.get("/api/worker/jobs")
+    apply_config(jobs)
     reference = jobs.get("reference") or {}
     report = []
     for p in jobs.get("pipelines", []):
+        if only and p["id"] not in only:
+            continue
         if past(until):
             log.warning("Heure limite atteinte : pipeline %s reporté", p["name"])
             break
@@ -141,7 +158,7 @@ def fallback_summary(todo: dict) -> str:
     return md + "\n"
 
 
-def update_summaries(api: Api, model: str) -> int:
+def update_summaries(api: Api, model: str | None = None) -> int:
     todo = api.get("/api/worker/summaries").get("todo", [])
     if not todo:
         return 0
@@ -155,7 +172,7 @@ def update_summaries(api: Api, model: str) -> int:
             prompt = (f"{SUMMARY_PROMPT}\n\nFiche actuelle :\n{t.get('summary') or '(vide)'}\n\nNouvelles notes :\n"
                       + "\n".join(f"- {n['created_at'][:10]} ({n.get('result') or 'note'}) : {n['note']}" for n in t["notes"]))
             try:
-                md = (ollama.generate_json(model, prompt) or {}).get("markdown")
+                md = (ollama.generate_json(ollama.model(model), prompt) or {}).get("markdown")
             except Exception as e:
                 log.warning("IA en échec pour %s : %s", t["name"], e)
         out.append({"company_id": t["company_id"], "markdown": md or fallback_summary(t),
@@ -164,26 +181,124 @@ def update_summaries(api: Api, model: str) -> int:
     return len(out)
 
 
+# ------------------------------------------------------------------ état du PC et mode veille
+def status_payload(state: str, detail: str = "") -> dict:
+    ok = ollama.available()
+    return {"state": state, "detail": detail, "version": VERSION, "machine": machine.describe(),
+            "ollama_ok": ok, "models": [m["name"] for m in ollama.models()] if ok else [],
+            "model": ollama.model(None)}
+
+
+def heartbeat(api: Api, state: str, detail: str = "") -> dict:
+    """Signale à l'appli que le PC est en ligne ; la réponse dit s'il faut lancer une recherche."""
+    try:
+        res = api.post("/api/worker/heartbeat", status_payload(state, detail))
+    except httpx.HTTPError as e:
+        log.warning("Appli injoignable : %s", e)
+        return {}
+    apply_config(res)
+    return res
+
+
+def full_run(api: Api, until: time | None = None, only: list[int] | None = None, why: str = "") -> None:
+    heartbeat(api, "recherche", why or "recherche en cours")
+    try:
+        report = run_pipelines(api, until, only)
+        heartbeat(api, "fiches", "mise à jour des fiches résumé")
+        n = update_summaries(api)
+        created = sum(r.get("created", 0) for r in report)
+        heartbeat(api, "attente", f"terminé : {created} nouvelles entreprises, {n} fiches mises à jour")
+    except Exception as e:
+        log.exception("Recherche interrompue")
+        heartbeat(api, "attente", f"erreur : {e.__class__.__name__}")
+
+
+def in_window(now: time, start: time, end: time) -> bool:
+    return start <= now or now < end if start > end else start <= now < end
+
+
+def veille(api: Api, every: int = 60, sleep=None) -> None:
+    """Reste allumé : lance la nuit tout seul et répond au bouton « Lancer maintenant » de l'appli."""
+    import time as _t
+    sleep = sleep or _t.sleep
+    last_night = None
+    log.info("Mode veille : le PC attend le travail (Ctrl+C pour arrêter).")
+    while True:
+        res = heartbeat(api, "attente")
+        req = res.get("run_now")
+        night = res.get("night") or {}
+        now = datetime.now()
+        if req:
+            log.info("Lancement demandé depuis l'appli par %s", req.get("by") or "le bureau")
+            full_run(api, None, req.get("pipelines") or None, f"lancé depuis l'appli par {req.get('by') or 'le bureau'}")
+        elif night.get("enabled", True):
+            start = time.fromisoformat(night.get("start") or "22:00")
+            end = time.fromisoformat(night.get("end") or "06:00")
+            tonight = (now.date() if now.time() >= start else now.date().fromordinal(now.date().toordinal() - 1))
+            if in_window(now.time(), start, end) and last_night != tonight:
+                last_night = tonight
+                full_run(api, end, None, "recherche de nuit")
+        sleep(every)
+
+
+def check(api: Api) -> int:
+    """Vérifie tout ce dont le PC a besoin et l'affiche en clair."""
+    m = machine.describe()
+    print(f"Machine : {m['os']}, {m['ram_gb']} Go de RAM, carte graphique : {m['gpu'] or 'aucune détectée'}"
+          + (f" ({m['vram_gb']} Go)" if m.get("vram_gb") else ""))
+    res = heartbeat(api, "attente", "vérification")
+    if not res:
+        print("✗ L'appli ne répond pas ou refuse la clé : vérifie NUMERIS_URL et NUMERIS_WORKER_KEY dans worker/.env")
+        return 1
+    print("✓ Appli jointe, clé acceptée")
+    if not ollama.available():
+        print("✗ Ollama ne répond pas : installe-le depuis https://ollama.com/download puis relance.")
+        return 1
+    installed = [x["name"] for x in ollama.models()]
+    wanted = ollama.model(None)
+    print(f"✓ Ollama répond. Modèles installés : {', '.join(installed) or 'aucun'}")
+    if wanted not in installed and f"{wanted}:latest" not in installed:
+        print(f"✗ Le modèle choisi ({wanted}) n'est pas installé : lance « ollama pull {wanted} »")
+        return 1
+    print(f"… essai du modèle {wanted} (peut prendre une minute la première fois)")
+    t = ollama.speed_test(wanted)
+    print(f"✓ Le modèle répond en {t['seconds']} s" + (f", environ {round(t['tokens_per_s'] * 0.75)} mots par seconde" if t.get("tokens_per_s") else ""))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     load_env(Path(__file__).with_name(".env"))
-    ap = argparse.ArgumentParser(description="Travail de nuit Numeris")
+    ap = argparse.ArgumentParser(description="PC de nuit Numeris")
     ap.add_argument("--only", choices=["recherche", "fiches"], help="ne lancer qu'une partie")
     ap.add_argument("--until", help="heure limite HH:MM (ex. 06:00)")
+    ap.add_argument("--veille", action="store_true", help="rester allumé et attendre le travail")
+    ap.add_argument("--check", action="store_true", help="vérifier la connexion, la machine et l'IA")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
                         handlers=[logging.StreamHandler(), logging.FileHandler(ROOT / "worker" / "nuit.log", encoding="utf-8")])
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     base, key = os.environ.get("NUMERIS_URL"), os.environ.get("NUMERIS_WORKER_KEY")
     if not base or not key:
-        log.error("NUMERIS_URL et NUMERIS_WORKER_KEY doivent être définis (fichier worker/.env)")
+        log.error("NUMERIS_URL et NUMERIS_WORKER_KEY manquent : lance d'abord « python -m worker.setup »")
         return 2
     until = time.fromisoformat(args.until) if args.until else None
     api = Api(base, key)
+    if args.check:
+        return check(api)
+    if args.veille:
+        try:
+            veille(api)
+        except KeyboardInterrupt:
+            heartbeat(api, "arrete", "PC de nuit arrêté")
+        return 0
     try:
         if args.only in (None, "recherche"):
+            heartbeat(api, "recherche", "passe manuelle")
             run_pipelines(api, until)
         if args.only in (None, "fiches"):
-            n = update_summaries(api, os.environ.get("OLLAMA_MODEL", "qwen2.5:14b"))
+            n = update_summaries(api)
             log.info("%s fiches résumé mises à jour", n)
+        heartbeat(api, "attente", "passe manuelle terminée")
     except httpx.HTTPError as e:
         log.error("Application injoignable ou clé refusée : %s", e)
         return 1

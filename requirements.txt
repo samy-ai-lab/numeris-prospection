@@ -6,3 +6,4 @@ python-multipart>=0.0.9
 itsdangerous>=2.1
 psycopg[binary]>=3.2
 tzdata>=2024.1
+cryptography>=42
