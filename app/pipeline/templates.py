@@ -44,20 +44,21 @@ TEMPLATES = [
     },
     {
         "id": "complete",
-        "name": "Nuit complète : toutes les sources",
-        "description": "Comme le premier test, sur toute l'Île-de-France et jusqu'à 120 entreprises, avec Google Places (standard) et "
-                       "France Travail (recrute un technicien). Ces deux blocs sont ignorés tant que leur clé n'est pas dans Connexions.",
+        "name": "Nuit complète : 400 entreprises (4 à 5 h)",
+        "description": "Comme le premier test, sur toute l'Île-de-France : 400 entreprises, soit 4 à 5 heures sur un PC avec carte graphique. "
+                       "Google Places (standard) et France Travail (recrute un technicien) sont ignorés tant que leur clé n'est pas dans Connexions. "
+                       "Les résultats arrivent à la fin : le PC ne doit pas se mettre en veille.",
         "needs": ["google_places", "france_travail"],
         "nodes": [
             ("source.sirene", 40, 40, {"naf": "69.20Z,69.10Z,71.11Z,70.22Z,73.11Z,68.31Z", "departements": "75,77,78,91,92,93,94,95",
-                                       "tranches": "03,11,12,21", "max_results": 200}),
+                                       "tranches": "03,11,12,21", "max_results": 600}),
             ("source.lookalike", 40, 250, {"departements": "75,92,93,94", "max_per_profile": 25}),
             ("filter.exclude", 330, 145, {}),
             ("filter.condition", 620, 145, {"field": "effectif_min", "op": "gte", "value": "6"}),
-            ("filter.limit", 910, 145, {"n": 120}),
+            ("filter.limit", 910, 145, {"n": 400}),
             ("enrich.lookalike", 40, 470, {}),
             ("enrich.places", 330, 470, {}),
-            ("enrich.find_website", 620, 470, {"max": 120}),
+            ("enrich.find_website", 620, 470, {"max": 400}),
             ("enrich.website", 910, 470, {}),
             ("enrich.bodacc", 40, 740, {}),
             ("enrich.jobs", 330, 740, {}),

@@ -42,7 +42,7 @@ SERVICES = [
     },
     {
         "id": "france_travail", "name": "Offres d'emploi France Travail", "by": "France Travail", "icon": "users",
-        "price": "Gratuit, inscription", "what": "Repère les entreprises qui recrutent un technicien informatique : notre meilleur signal.",
+        "price": "Gratuit, sur demande d'accès", "what": "Repère les entreprises qui recrutent un technicien informatique : notre meilleur signal.",
         "used_by": ["Offres d'emploi (France Travail)"], "link": "https://francetravail.io/data/api/offres-emploi",
         "fields": [
             {"key": "FT_CLIENT_ID", "label": "Identifiant client", "kind": "text"},
@@ -51,7 +51,8 @@ SERVICES = [
         "steps": [
             "Crée un compte sur francetravail.io (bouton « Se connecter », espace partenaire).",
             "Dans « Mes applications », clique sur « Créer une application » et donne-lui un nom (ex. Numeris Prospection).",
-            "Ajoute l'API « Offres d'emploi v2 » à l'application.",
+            "L'API « Offres d'emploi v2 » est en accès restreint : sur sa page (bouton « Ouvrir le site »), remplis la demande d'accès pour ton application. France Travail l'étudie avant de l'activer (compte quelques jours).",
+            "Une fois l'accès accordé, vérifie que l'API apparaît bien dans ton application.",
             "Copie l'identifiant client et la clé secrète, colle-les ici puis clique sur Tester.",
         ],
     },
