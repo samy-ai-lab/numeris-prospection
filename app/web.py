@@ -258,6 +258,10 @@ async def leads_bulk(request: Request, user=Depends(current_user)):
                 conn.execute(f"UPDATE companies SET owner_id=?, updated_at=? WHERE id IN ({marks})", (int(form["owner_id"]), db.now(), *ids))
             elif action == "ecarter":
                 conn.execute(f"UPDATE companies SET stage='perdu', lost_reason='Écartée à la validation', updated_at=? WHERE id IN ({marks})", (db.now(), *ids))
+            elif action == "repartir":
+                given = services.assign_balanced(conn, ids)
+                flash(request, ("Réparti : " + ", ".join(f"{n} pour {who}" for who, n in given.items()) + ".") if given
+                      else "Aucun démarcheur actif : ajoute des membres avec le rôle Démarcheur dans Paramètres.", "ok" if given else "err")
     return RedirectResponse(request.headers.get("referer") or "/leads", 303)
 
 
@@ -270,7 +274,9 @@ def get_company(cid: int):
 
 @app.get("/leads/new", response_class=HTMLResponse)
 def lead_new_form(request: Request, user=Depends(current_user)):
-    return render(request, "lead_new.html", user, chips=ui.reminder_chips())
+    callers = conn.execute("SELECT id, name FROM users WHERE active=1 AND role='demarcheur' AND id<>? ORDER BY name",
+                           (user["id"],)).fetchall()
+    return render(request, "lead_new.html", user, chips=ui.reminder_chips(), callers=callers)
 
 
 # ------------------------------------------------------------------ validation rapide (une fiche à la fois)
@@ -315,13 +321,13 @@ def review_decide(request: Request, cid: int, action: str = Form(...), owner_id:
 def lead_new(request: Request, name: str = Form(...), siren: str = Form(""), website: str = Form(""),
              phone: str = Form(""), city: str = Form(""), source: str = Form("Saisie manuelle"),
              is_former_client: str = Form(""), contact_name: str = Form(""), contact_role: str = Form(""),
-             note: str = Form(""), result: str = Form(""), next_at: str = Form(""), user=Depends(current_user)):
+             note: str = Form(""), result: str = Form(""), next_at: str = Form(""), for_whom: str = Form("moi"),
+             user=Depends(current_user)):
     """Saisie rapide (souvent depuis le téléphone) : l'entreprise, le contact, et l'appel déjà passé."""
     siren = siren.replace(" ", "").strip()
-    if siren and db.is_opposed(conn, siren=siren):
-        raise HTTPException(400, "Cette entreprise est sur la liste d'opposition.")
-    if phone.strip() and db.is_opposed(conn, phone=phone.strip()):
-        raise HTTPException(400, "Ce numéro est sur la liste d'opposition.")
+    if (siren and db.is_opposed(conn, siren=siren)) or (phone.strip() and db.is_opposed(conn, phone=phone.strip())):
+        flash(request, f"{name.strip()} a demandé à ne plus être contactée (liste d'opposition) : elle n'a pas été ajoutée.", "err")
+        return RedirectResponse("/leads/new", 303)
     dup = None
     if siren:
         dup = conn.execute("SELECT id, name FROM companies WHERE siren=?", (siren,)).fetchone()
@@ -335,10 +341,19 @@ def lead_new(request: Request, name: str = Form(...), siren: str = Form(""), web
         cid, _ = db.upsert_company(conn, {"name": name.strip(), "siren": siren or None, "website": website.strip() or None,
                                            "phone": phone.strip() or None, "city": city.strip() or None},
                                     stage, source.strip() or "Saisie manuelle")
+        owner_label = None
         if is_former_client:
             conn.execute("UPDATE companies SET is_former_client=1, stage='gagne' WHERE id=?", (cid,))
-        else:
+        elif result or for_whom in ("", "moi"):
             conn.execute("UPDATE companies SET owner_id=COALESCE(owner_id, ?) WHERE id=?", (user["id"], cid))
+        elif for_whom == "auto":
+            given = services.assign_balanced(conn, [cid])
+            owner_label = next(iter(given), None)
+        elif for_whom.isdigit():
+            who = conn.execute("SELECT id, name FROM users WHERE id=? AND active=1 AND role='demarcheur'", (int(for_whom),)).fetchone()
+            if who:
+                conn.execute("UPDATE companies SET owner_id=? WHERE id=?", (who["id"], cid))
+                owner_label = who["name"]
         if contact_name.strip():
             conn.execute("INSERT INTO contacts(company_id,name,role,phone,email,source,collected_at) VALUES(?,?,?,?,?,?,?)",
                          (cid, contact_name.strip(), contact_role.strip() or None, None, None, "Échange direct", db.now()))
@@ -350,7 +365,12 @@ def lead_new(request: Request, name: str = Form(...), siren: str = Form(""), web
         with db.tx(conn):
             conn.execute("INSERT INTO interactions(company_id,user_id,kind,note,created_at) VALUES(?,?,?,?,?)",
                          (cid, user["id"], "note", note.strip(), db.now()))
-    flash(request, f"{name.strip()} ajoutée à ta file d'appels.")
+    if owner_label:
+        flash(request, f"{name.strip()} ajoutée à la file de {owner_label}.")
+    elif not is_former_client and for_whom not in ("", "moi"):
+        flash(request, f"{name.strip()} ajoutée au cahier, visible par toute l'équipe.")
+    else:
+        flash(request, f"{name.strip()} ajoutée à ta file d'appels." if not is_former_client else f"{name.strip()} ajoutée aux anciens clients.")
     return RedirectResponse(f"/leads/{cid}", 303)
 
 
@@ -513,7 +533,8 @@ def lead_oppose(cid: int, user=Depends(current_user)):
 def pipelines(request: Request, user=Depends(current_user)):
     rows = conn.execute("SELECT * FROM pipelines ORDER BY id").fetchall()
     runs = conn.execute("SELECT r.*, p.name pname FROM runs r LEFT JOIN pipelines p ON p.id=r.pipeline_id ORDER BY r.id DESC LIMIT 20").fetchall()
-    return render(request, "pipelines.html", user, rows=rows, runs=runs)
+    from .pipeline.templates import TEMPLATES
+    return render(request, "pipelines.html", user, rows=rows, runs=runs, templates=TEMPLATES)
 
 
 @app.post("/pipelines/new")
@@ -523,6 +544,55 @@ def pipeline_new(name: str = Form(...), user=Depends(bureau)):
     with db.tx(conn):
         cur = conn.execute("INSERT INTO pipelines(name, graph, drawflow, active, updated_at) VALUES(?,?,?,0,?)",
                            (name.strip(), json.dumps(engine.from_drawflow(df)), json.dumps(df), db.now()))
+    return RedirectResponse(f"/pipelines/{cur.lastrowid}", 303)
+
+
+@app.post("/pipelines/template/{tid}")
+def pipeline_from_template(request: Request, tid: str, user=Depends(bureau)):
+    from .pipeline import templates as tpl
+    if tid not in tpl.BY_ID:
+        raise HTTPException(404)
+    t = tpl.BY_ID[tid]
+    same = conn.execute("SELECT id FROM pipelines WHERE name=?", (t["name"],)).fetchone()
+    if same:
+        flash(request, "Cette recette existe déjà : la voici.", "info")
+        return RedirectResponse(f"/pipelines/{same['id']}", 303)
+    df = tpl.drawflow(tid)
+    with db.tx(conn):
+        cur = conn.execute("INSERT INTO pipelines(name, description, graph, drawflow, active, updated_at) VALUES(?,?,?,?,1,?)",
+                           (t["name"], t["description"], json.dumps(engine.from_drawflow(df)), json.dumps(df), db.now()))
+    flash(request, "Recette créée et active. Teste-la avec « Tester sur 10 entreprises », puis lance-la depuis Connexions.")
+    return RedirectResponse(f"/pipelines/{cur.lastrowid}", 303)
+
+
+@app.get("/pipelines/{pid}/export")
+def pipeline_export(pid: int, user=Depends(bureau)):
+    p = conn.execute("SELECT * FROM pipelines WHERE id=?", (pid,)).fetchone()
+    if not p:
+        raise HTTPException(404)
+    body = {"format": "numeris-recette-1", "name": p["name"], "description": p["description"], "drawflow": json.loads(p["drawflow"] or "{}")}
+    import unicodedata
+    ascii_name = unicodedata.normalize("NFKD", p["name"]).encode("ascii", "ignore").decode().lower()
+    safe = "-".join("".join(ch if ch.isalnum() else " " for ch in ascii_name).split())[:40] or "recette"
+    return JSONResponse(body, headers={"Content-Disposition": f'attachment; filename="{safe}.json"'})
+
+
+@app.post("/pipelines/import")
+async def pipeline_import(request: Request, file: UploadFile, user=Depends(bureau)):
+    try:
+        body = json.loads((await file.read()).decode("utf-8-sig"))
+        df = body["drawflow"]
+        graph = engine.from_drawflow(df)
+    except Exception:
+        flash(request, "Fichier non reconnu : il faut une recette exportée depuis cette page (.json).", "err")
+        return RedirectResponse("/pipelines", 303)
+    errors = engine.validate(graph)
+    with db.tx(conn):
+        cur = conn.execute("INSERT INTO pipelines(name, description, graph, drawflow, active, updated_at) VALUES(?,?,?,?,0,?)",
+                           ((body.get("name") or "Recette importée")[:120], body.get("description") or "", json.dumps(graph),
+                            json.dumps(df), db.now()))
+    flash(request, "Recette importée (en pause). " + (f"À corriger : {errors[0]}" if errors else "Active-la dans l'éditeur quand elle te convient."),
+          "info" if errors else "ok")
     return RedirectResponse(f"/pipelines/{cur.lastrowid}", 303)
 
 
@@ -644,7 +714,7 @@ def settings_user_toggle(uid: int, user=Depends(bureau)):
 
 
 @app.post("/settings/import")
-async def settings_import(file: UploadFile, kind: str = Form("prospects"), user=Depends(bureau)):
+async def settings_import(request: Request, file: UploadFile, kind: str = Form("prospects"), user=Depends(bureau)):
     """Import CSV (séparateur , ou ;). Colonnes reconnues : nom, siren, site, telephone, ville, contact,
     fonction, email, source. kind=clients marque les lignes comme anciens clients."""
     raw = (await file.read()).decode("utf-8-sig", errors="replace")
@@ -652,6 +722,7 @@ async def settings_import(file: UploadFile, kind: str = Form("prospects"), user=
     reader = csv.DictReader(io.StringIO(raw), dialect=dialect)
     norm = lambda d: {(k or "").strip().lower(): (v or "").strip() for k, v in d.items()}
     n = 0
+    to_assign: list[int] = []
     with db.tx(conn):
         for row in map(norm, reader):
             name = row.get("nom") or row.get("entreprise") or row.get("name")
@@ -665,7 +736,9 @@ async def settings_import(file: UploadFile, kind: str = Form("prospects"), user=
                                                "phone": row.get("telephone") or row.get("téléphone") or None,
                                                "city": row.get("ville") or None, "naf": row.get("naf") or None,
                                                "tranche_effectif": row.get("tranche") or None},
-                                        "gagne" if kind == "clients" else "a_valider", source)
+                                        {"clients": "gagne", "repartir": "a_appeler"}.get(kind, "a_valider"), source)
+            if kind == "repartir":
+                to_assign.append(cid)
             if kind == "clients":
                 conn.execute("UPDATE companies SET is_former_client=1, stage='gagne' WHERE id=?", (cid,))
             if row.get("contact"):
@@ -673,6 +746,10 @@ async def settings_import(file: UploadFile, kind: str = Form("prospects"), user=
                              (cid, row["contact"], row.get("fonction") or None, row.get("telephone_contact") or None,
                               row.get("email") or None, source, db.now()))
             n += 1
+        given = services.assign_balanced(conn, [c for c in to_assign
+                                                if conn.execute("SELECT owner_id FROM companies WHERE id=?", (c,)).fetchone()[0] is None])
+    if given:
+        flash(request, "Réparti : " + ", ".join(f"{k} pour {w}" for w, k in given.items()) + ".")
     return RedirectResponse(f"/settings?imported={n}", 303)
 
 

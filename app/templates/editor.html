@@ -17,6 +17,7 @@
   </div>
   <label class="ed-switch"><input type="checkbox" id="ed-active" {{ 'checked' if p.active }}><span class="sw" aria-hidden="true"></span> Active la nuit</label>
   {% if user.role == 'bureau' %}
+  <a class="btn light hide-m" href="/pipelines/{{ p.id }}/export" title="Télécharger la recette pour la partager ou la garder de côté">{{ icon('download', 14) }} Exporter</a>
   <button class="light" id="ed-preview">{{ icon('play', 14) }} Tester sur 10 entreprises</button>
   <button id="ed-save">{{ icon('check', 16) }} Enregistrer</button>
   {% else %}<span class="pill a_valider plain">Lecture seule : seul le bureau modifie les recettes</span>{% endif %}
@@ -35,5 +36,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="/static/vendor/drawflow.min.js"></script>
-<script src="/static/editor.js?v=2"></script>
+<script src="/static/editor.js?v=3"></script>
 {% endblock %}

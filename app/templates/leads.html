@@ -40,6 +40,7 @@
       <span class="spacer"></span>
       <select name="owner_id" aria-label="Démarcheur"><option value="">Attribuer à…</option>{% for u in users %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}</select>
       <button name="action" value="assigner" class="sm soft">Attribuer</button>
+      <button name="action" value="repartir" class="sm soft" title="Partage la sélection entre les démarcheurs, le moins chargé d'abord">{{ icon('users', 16) }} Répartir</button>
     </div>
     {% if rows %}
     <div class="table-wrap">

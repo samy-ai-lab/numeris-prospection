@@ -6,6 +6,7 @@
   <h1>Ajouter une entreprise</h1>
   <p class="lead-text">Repérée sur le terrain, au téléphone ou par le réseau ISEP. Trente secondes suffisent : le reste se complète plus tard.</p>
 </div></div>
+{% if user.role == 'bureau' %}<p class="muted mb">Tu en as toute une liste ? <a href="/settings#importer">Importe un fichier CSV</a> et répartis-la en une fois.</p>{% endif %}
 
 <form method="post" action="/leads/new" class="quick-add" data-result-form>
   <section class="card">
@@ -54,6 +55,14 @@
       <option>Saisie manuelle</option><option>Réseau ISEP</option><option>Bouche-à-oreille</option><option>Salon ou événement</option>
       <option>Repérée en prospection terrain</option><option>Site web de l'entreprise</option><option>Recommandation d'un client</option>
     </select>
+    <div class="reveal" data-show-for="" >
+      <label for="n-who">Qui l'appelle ?</label>
+      <select id="n-who" name="for_whom">
+        <option value="moi">Moi : elle va dans ma file d'appels</option>
+        {% if callers %}<option value="auto">Le démarcheur le moins chargé</option>{% for u in callers %}<option value="{{ u.id }}">{{ u.name }}</option>{% endfor %}{% endif %}
+        <option value="equipe">Toute l'équipe : le premier qui la prend</option>
+      </select>
+    </div>
     <label class="check mt"><input type="checkbox" name="is_former_client" value="1"> C'est un ancien client de la Numeris</label>
   </section>
 

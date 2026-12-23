@@ -23,7 +23,7 @@
       case "filter.condition": return `${fieldLabel(p.field)} ${OPERATORS[p.op] || p.op} ${NO_VALUE_OPS.includes(p.op) ? "" : p.value || ""}`;
       case "filter.limit": return `${p.n} entreprises max.`;
       case "score.rules": return (p.rules || []).map((r) => `+${r.points} ${r.label}`).join("\n");
-      case "output.leads": return `Seuil ${p.threshold}, minimum ${p.min_score}${p.auto_call ? ", direct « À appeler »" : ", relecture humaine"}`;
+      case "output.leads": return `Seuil ${p.threshold}, minimum ${p.min_score}${p.auto_call ? ", direct « À appeler »" : ", relecture humaine"}${p.assign ? ", réparties entre démarcheurs" : ""}`;
       default: return BY_TYPE[type] ? BY_TYPE[type].help : "";
     }
   }

@@ -889,3 +889,11 @@ kbd { font: 600 11px/1 "Inter", sans-serif; padding: 3px 6px; border-radius: 5px
   .card .table-wrap td .muted { white-space: normal; }
   .card .table-wrap tr td:nth-child(2) { font-size: 12.5px; }
 }
+
+/* ---------- Recettes prêtes à lancer ---------- */
+.recipes{margin-bottom:20px}
+.recipe{display:flex;flex-direction:column;gap:8px;padding:16px;border:1px solid var(--bord);border-radius:var(--r);background:var(--fond)}
+.recipe b{font-family:var(--display);font-size:1.05rem}
+.recipe p{margin:0;line-height:1.5}
+.recipe p.muted{font-size:.85rem;color:var(--doux)}
+.recipe button{align-self:flex-start;margin-top:auto}

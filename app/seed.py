@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 
 from .db import now
-from .pipeline.nodes import REGISTRY
 
 DEFAULT_NODES = [
     # ligne 1 : trouver et filtrer
@@ -29,22 +28,8 @@ DEFAULT_EDGES = [(1, "suite", 3), (2, "suite", 3), (3, "suite", 4), (4, "oui", 5
 
 
 def default_drawflow() -> dict:
-    data = {}
-    for i, (t, x, y, params) in enumerate(DEFAULT_NODES, start=1):
-        nt = REGISTRY[t]
-        full = {p["name"]: p.get("default") for p in nt.params}
-        full.update(params)
-        data[str(i)] = {
-            "id": i, "name": t, "data": {"params": full}, "class": nt.category, "html": t, "typenode": False,
-            "inputs": {f"input_{k+1}": {"connections": []} for k in range(nt.inputs)},
-            "outputs": {f"output_{k+1}": {"connections": []} for k in range(len(nt.outputs))},
-            "pos_x": x, "pos_y": y,
-        }
-    for a, out, b in DEFAULT_EDGES:
-        idx = REGISTRY[DEFAULT_NODES[a - 1][0]].outputs.index(out) + 1
-        data[str(a)]["outputs"][f"output_{idx}"]["connections"].append({"node": str(b), "output": "input_1"})
-        data[str(b)]["inputs"]["input_1"]["connections"].append({"node": str(a), "input": f"output_{idx}"})
-    return {"drawflow": {"Home": {"data": data}}}
+    from .pipeline.templates import build_drawflow
+    return build_drawflow(DEFAULT_NODES, DEFAULT_EDGES)
 
 
 def ensure_default_pipeline(conn) -> None:

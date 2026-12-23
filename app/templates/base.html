@@ -13,7 +13,7 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="preload" href="/static/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/bricolage-var.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/app.css?v=3">
+  <link rel="stylesheet" href="/static/app.css?v=4">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -86,7 +86,7 @@
   {{ icon('check' if flash.kind == 'ok' else 'info') }}<span>{{ flash.text }}</span>
 </div>
 {% endif %}
-<script src="/static/app.js?v=3" defer></script>
+<script src="/static/app.js?v=4" defer></script>
 {% else %}
 {% block bare %}{% endblock %}
 {% endif %}

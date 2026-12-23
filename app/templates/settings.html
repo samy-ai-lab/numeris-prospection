@@ -87,11 +87,11 @@
   </div>
 
   <div class="stack">
-    <section class="card">
+    <section class="card" id="importer">
       <div class="card-head">{{ head('upload', 'Importer un fichier', 'Un tableur exporté en CSV (UTF-8)') }}</div>
       <form method="post" action="/settings/import" enctype="multipart/form-data">
         <label for="i-kind" style="margin-top:0">Ce fichier contient</label>
-        <select id="i-kind" name="kind"><option value="prospects">Des prospects : ils arrivent « À valider »</option><option value="clients">Nos anciens clients : ils servent à l'apprentissage</option></select>
+        <select id="i-kind" name="kind"><option value="prospects">Des prospects : ils arrivent « À valider »</option><option value="repartir">Des prospects déjà vérifiés : ils vont « À appeler », répartis entre les démarcheurs</option><option value="clients">Nos anciens clients : ils servent à l'apprentissage</option></select>
         <label for="i-file">Fichier</label><input id="i-file" type="file" name="file" accept=".csv,text/csv" required>
         <p class="muted mt-s">Colonnes reconnues : nom, siren, site, telephone, ville, naf, tranche, contact, fonction, email, source. Séparateur virgule ou point-virgule.</p>
         <div class="form-actions"><button>{{ icon('upload', 16) }} Importer</button></div>

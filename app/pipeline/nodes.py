@@ -438,11 +438,12 @@ def _score(items, p, ctx, nid):
 
 # ---------------------------------------------------------------- Sortie
 @node(type="output.leads", label="Ajouter au cahier commun", category="sortie", outputs=[],
-      help="Envoie les entreprises dans le cahier commun : au-dessus du seuil en « À appeler » (après relecture si demandé), sinon en « À valider ».",
+      help="Envoie les entreprises dans le cahier commun : au-dessus du seuil en « À appeler » (après relecture si demandé), sinon en « À valider ». Peut répartir les fiches à appeler entre les démarcheurs.",
       params=[
           {"name": "threshold", "label": "Seuil « À appeler »", "kind": "number", "default": 60},
           {"name": "min_score", "label": "Score minimal pour garder l'entreprise", "kind": "number", "default": 30},
           {"name": "auto_call", "label": "Passer directement en « À appeler » au-dessus du seuil", "kind": "bool", "default": False},
+          {"name": "assign", "label": "Répartir les fiches « À appeler » entre les démarcheurs (le moins chargé d'abord)", "kind": "bool", "default": False},
       ])
 def _output(items, p, ctx, nid):
     kept = []
@@ -452,6 +453,7 @@ def _output(items, p, ctx, nid):
             continue
         it["stage"] = "a_appeler" if (p.get("auto_call") and sc >= int(p.get("threshold", 60))) else "a_valider"
         it["above_threshold"] = sc >= int(p.get("threshold", 60))
+        it["assign"] = bool(p.get("assign")) and it["stage"] == "a_appeler"
         kept.append(it)
     ctx.info(nid, f"{len(kept)} entreprises envoyées au cahier commun")
     return {"__out__": kept}

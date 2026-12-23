@@ -15,6 +15,22 @@
   <div><span class="n">3</span><div><b>Tu valides le matin</b><span>Les nouvelles fiches arrivent « À valider » dans le <a href="/leads?stage=a_valider">cahier commun</a>.</span></div></div>
 </div>
 
+{% if user.role == 'bureau' %}
+<section class="card recipes">
+  <div class="card-head">{{ head('zap', 'Recettes prêtes à lancer', 'Un clic crée la recette, tu peux ensuite tout modifier bloc par bloc') }}</div>
+  <div class="grid g2">
+    {% for t in templates %}
+    <form method="post" action="/pipelines/template/{{ t.id }}" class="recipe">
+      <b>{{ t.name }}</b>
+      <p>{{ t.description }}</p>
+      <p class="muted">{% if t.needs %}Facultatif : clés Google Places et France Travail (blocs ignorés sans clé){% else %}Aucune clé à créer{% endif %}</p>
+      <button class="{{ '' if loop.first else 'light' }}">{{ icon('plus', 16) }} Utiliser cette recette</button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 <div class="grid split">
   <section class="card">
     <div class="card-head">{{ head('flow', 'Recettes de recherche', 'Clique sur une recette pour voir ou modifier ses blocs') }}</div>
@@ -30,6 +46,10 @@
     <form method="post" action="/pipelines/new" class="row mt">
       <div><label for="pname" class="m0" style="margin-bottom:6px">Nouvelle recette</label><input id="pname" name="name" placeholder="Ex : Cabinets d'avocats Paris" required></div>
       <div class="shrink"><button>{{ icon('plus', 16) }} Créer</button></div>
+    </form>
+    <form method="post" action="/pipelines/import" enctype="multipart/form-data" class="row mt">
+      <div><label for="pfile" class="m0" style="margin-bottom:6px">Importer une recette (.json)</label><input id="pfile" type="file" name="file" accept=".json,application/json" required></div>
+      <div class="shrink"><button class="light">{{ icon('upload', 16) }} Importer</button></div>
     </form>
     {% endif %}
   </section>

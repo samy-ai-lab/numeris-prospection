@@ -13,6 +13,27 @@ SIGNAL_KEYS = [
 ]
 
 
+def assign_balanced(conn, company_ids: list[int]) -> dict:
+    """Répartit des fiches entre les démarcheurs actifs : chacune va à celui qui a le moins d'appels en attente.
+    Sans démarcheur, les fiches restent sans propriétaire (visibles par toute l'équipe)."""
+    people = conn.execute("SELECT id, name FROM users WHERE active=1 AND role='demarcheur' ORDER BY id").fetchall()
+    if not people or not company_ids:
+        return {}
+    load = {p["id"]: 0 for p in people}
+    for r in conn.execute("SELECT owner_id, COUNT(*) n FROM companies WHERE stage IN ('a_appeler','rappel')"
+                          " AND owner_id IS NOT NULL GROUP BY owner_id").fetchall():
+        if r["owner_id"] in load:
+            load[r["owner_id"]] = r["n"]
+    given: dict[int, int] = {}
+    for cid in company_ids:
+        uid = min(load, key=lambda u: (load[u], u))
+        conn.execute("UPDATE companies SET owner_id=? WHERE id=?", (uid, cid))
+        load[uid] += 1
+        given[uid] = given.get(uid, 0) + 1
+    names = {p["id"]: p["name"] for p in people}
+    return {names[u]: n for u, n in given.items()}
+
+
 def ingest(conn, pipeline_id: int | None, items: list[dict], log: list, status: str = "ok",
            run_id: int | None = None) -> dict:
     """Enregistre le résultat d'une exécution de pipeline dans le cahier commun.
@@ -20,6 +41,7 @@ def ingest(conn, pipeline_id: int | None, items: list[dict], log: list, status: 
     Le PC envoie les résultats par paquets (limite de taille des requêtes sur Vercel) :
     le premier paquet crée l'exécution, les suivants passent son run_id et s'y ajoutent."""
     created = updated = skipped = 0
+    to_assign: list[int] = []
     with db.tx(conn):
         for it in items:
             if db.is_opposed(conn, it.get("siren"), it.get("phone")):
@@ -31,6 +53,10 @@ def ingest(conn, pipeline_id: int | None, items: list[dict], log: list, status: 
             cid, is_new = db.upsert_company(conn, it, it.get("stage") or "a_valider", it.get("source") or "pipeline")
             created += is_new
             updated += not is_new
+            if it.get("assign"):
+                row = conn.execute("SELECT stage, owner_id FROM companies WHERE id=?", (cid,)).fetchone()
+                if row["stage"] == "a_appeler" and not row["owner_id"]:
+                    to_assign.append(cid)
             md = it.get("summary_md") or render_summary(it)
             row = conn.execute("SELECT confirmed, version FROM summaries WHERE company_id=?", (cid,)).fetchone()
             if not row:
@@ -39,6 +65,10 @@ def ingest(conn, pipeline_id: int | None, items: list[dict], log: list, status: 
             elif not row["confirmed"]:
                 conn.execute("UPDATE summaries SET markdown=?, version=version+1, by_ai=1, updated_at=? WHERE company_id=?",
                              (md, db.now(), cid))
+        given = assign_balanced(conn, to_assign)
+        if given:
+            log = list(log or []) + [{"node": "répartition", "level": "info",
+                                      "msg": "Fiches réparties : " + ", ".join(f"{n} pour {who}" for who, n in given.items())}]
         run = conn.execute("SELECT id, log FROM runs WHERE id=?", (run_id,)).fetchone() if run_id else None
         if run:
             full_log = json.loads(run["log"] or "[]") + list(log or [])
@@ -50,7 +80,7 @@ def ingest(conn, pipeline_id: int | None, items: list[dict], log: list, status: 
                 "INSERT INTO runs(pipeline_id, started_at, finished_at, status, created, updated, log) VALUES(?,?,?,?,?,?,?)",
                 (pipeline_id, db.now(), db.now(), status, created, updated, json.dumps(log, ensure_ascii=False)),
             ).lastrowid
-    return {"created": created, "updated": updated, "skipped_opposed": skipped, "run_id": run_id}
+    return {"created": created, "updated": updated, "skipped_opposed": skipped, "run_id": run_id, "assigned": given}
 
 
 def summaries_todo(conn, limit: int = 50) -> list[dict]:
