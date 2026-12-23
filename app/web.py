@@ -797,7 +797,9 @@ def connexions_run(request: Request, pipeline_id: str = Form(""), user=Depends(b
     db.set_setting(conn, "run_request", {"by": user["name"], "at": db.now(),
                                          "pipelines": [int(pipeline_id)] if pipeline_id.isdigit() else []})
     w = worker_state()
-    flash(request, "Demande envoyée : le PC la prend dans la minute." if w["online"]
+    busy = w["online"] and w.get("state") in ("recherche", "fiches")
+    flash(request, "Demande enregistrée : elle partira à la fin de la recherche en cours." if busy
+          else "Demande envoyée : le PC la prend dans la minute." if w["online"]
           else "Demande enregistrée : elle partira dès que le PC sera allumé.", "ok" if w["online"] else "info")
     return RedirectResponse("/connexions#pc", 303)
 
@@ -866,8 +868,8 @@ async def api_heartbeat(request: Request):
     keep = {k: body.get(k) for k in ("state", "detail", "version", "machine", "ollama_ok", "models", "model")}
     keep["seen_at"] = datetime.now().isoformat(timespec="seconds")
     db.set_setting(conn, "worker_status", keep)
-    req = db.get_setting(conn, "run_request")
-    if req:
+    req = db.get_setting(conn, "run_request") if body.get("accept_run") else None
+    if req:                 # remise une seule fois, et seulement à un PC libre (sinon elle attend)
         db.set_setting(conn, "run_request", None)
     return {"run_now": req, "config": worker_config(), "night": night_settings()}
 

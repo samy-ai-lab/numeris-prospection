@@ -874,3 +874,18 @@ kbd { font: 600 11px/1 "Inter", sans-serif; padding: 3px 6px; border-radius: 5px
 }
 @media (max-width: 600px) { .lead-head .logo-box { display: none; } .lead-head .tags { gap: 2px 12px; } }
 .toast { width: max-content; max-width: calc(100vw - 28px); }
+/* aucune grille ne doit dépasser l'écran ni chevaucher sa voisine */
+.grid > *, .stack > * { min-width: 0; }
+@media (max-width: 900px) {
+  .g2, .g3, .split { grid-template-columns: minmax(0, 1fr); }
+  .card .table-wrap, .card > table { overflow-x: auto; display: block; }
+  .pipe .t span { white-space: normal; }
+}
+@media (max-width: 600px) {
+  .pipe { flex-wrap: wrap; gap: 10px 14px; padding: 14px; }
+  .pipe .t { flex: 1 1 calc(100% - 60px); }
+  .pipe .pill { margin-left: 56px; }
+  .pipe .chev { display: none; }
+  .card .table-wrap td .muted { white-space: normal; }
+  .card .table-wrap tr td:nth-child(2) { font-size: 12.5px; }
+}

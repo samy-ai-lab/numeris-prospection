@@ -182,17 +182,18 @@ def update_summaries(api: Api, model: str | None = None) -> int:
 
 
 # ------------------------------------------------------------------ état du PC et mode veille
-def status_payload(state: str, detail: str = "") -> dict:
+def status_payload(state: str, detail: str = "", accept_run: bool = False) -> dict:
     ok = ollama.available()
-    return {"state": state, "detail": detail, "version": VERSION, "machine": machine.describe(),
+    return {"state": state, "detail": detail, "version": VERSION, "machine": machine.describe(), "accept_run": accept_run,
             "ollama_ok": ok, "models": [m["name"] for m in ollama.models()] if ok else [],
             "model": ollama.model(None)}
 
 
-def heartbeat(api: Api, state: str, detail: str = "") -> dict:
-    """Signale à l'appli que le PC est en ligne ; la réponse dit s'il faut lancer une recherche."""
+def heartbeat(api: Api, state: str, detail: str = "", accept_run: bool = False) -> dict:
+    """Signale à l'appli que le PC est en ligne. Avec accept_run, la réponse dit s'il faut lancer une recherche
+    (seulement quand le PC est libre : une demande faite pendant une recherche attend la fin)."""
     try:
-        res = api.post("/api/worker/heartbeat", status_payload(state, detail))
+        res = api.post("/api/worker/heartbeat", status_payload(state, detail, accept_run))
     except httpx.HTTPError as e:
         log.warning("Appli injoignable : %s", e)
         return {}
@@ -224,7 +225,7 @@ def veille(api: Api, every: int = 60, sleep=None) -> None:
     last_night = None
     log.info("Mode veille : le PC attend le travail (Ctrl+C pour arrêter).")
     while True:
-        res = heartbeat(api, "attente")
+        res = heartbeat(api, "attente", accept_run=True)
         req = res.get("run_now")
         night = res.get("night") or {}
         now = datetime.now()

@@ -153,13 +153,15 @@ def test_connection_tests(client, web):
 def test_worker_heartbeat_run_request_and_config(client):
     assert client.post("/api/worker/heartbeat", json={}).status_code == 401
     client.post("/connexions/run", data={"pipeline_id": "1"})
+    busy = client.post("/api/worker/heartbeat", headers=KEY, json={"state": "recherche"}).json()
+    assert busy["run_now"] is None                                       # PC occupé : la demande attend
     res = client.post("/api/worker/heartbeat", headers=KEY, json={
-        "state": "attente", "machine": {"host": "PC-TEST", "os": "Windows 11", "ram_gb": 16, "gpu": "RTX 4060", "vram_gb": 8},
+        "state": "attente", "accept_run": True, "machine": {"host": "PC-TEST", "os": "Windows 11", "ram_gb": 16, "gpu": "RTX 4060", "vram_gb": 8},
         "ollama_ok": True, "models": ["qwen2.5:7b"], "model": "qwen2.5:7b"}).json()
     assert res["run_now"]["pipelines"] == [1] and res["run_now"]["by"] == "Samy"
     assert res["config"]["GOOGLE_PLACES_KEY"] == "AIzaTESTKEY1234" and "OLLAMA_URL" not in res["config"]
     assert res["night"]["start"] == "22:00"
-    again = client.post("/api/worker/heartbeat", headers=KEY, json={"state": "attente"}).json()
+    again = client.post("/api/worker/heartbeat", headers=KEY, json={"state": "attente", "accept_run": True}).json()
     assert again["run_now"] is None                                      # demande consommée une seule fois
     page = client.get("/connexions").text
     assert "En ligne" in page and "qwen2.5:7b" in page
