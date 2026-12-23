@@ -16,6 +16,21 @@ TOKEN_URL = "https://entreprise.francetravail.fr/connexion/oauth2/access_token?r
 SEARCH_URL = "https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search"
 _token: dict = {}
 
+TOKEN_HINTS = {
+    "invalid_client": "identifiant client ou clé secrète refusés : recopie-les depuis ton application sur francetravail.io (sans espace avant ni après)",
+    "invalid_scope": "l'API « Offres d'emploi v2 » n'est pas ajoutée à ton application : ajoute-la dans francetravail.io (onglet API de l'application), puis réessaie",
+    "unauthorized_client": "cette application n'a pas le droit d'utiliser l'API « Offres d'emploi v2 » : ajoute-la dans francetravail.io",
+    "invalid_request": "demande refusée par France Travail : vérifie l'identifiant client et la clé secrète",
+}
+
+
+class TokenError(Exception):
+    """Refus de France Travail à la demande de jeton, avec une consigne en français."""
+
+    def __init__(self, code: str, detail: str = ""):
+        self.code, self.detail = code, detail
+        super().__init__(TOKEN_HINTS.get(code) or f"France Travail refuse la connexion ({code or 'erreur inconnue'})")
+
 
 def configured() -> bool:
     return bool(config.get("FT_CLIENT_ID") and config.get("FT_CLIENT_SECRET"))
@@ -31,11 +46,16 @@ def _get_token() -> str:
         return _token["value"]
     resp = client().post(TOKEN_URL, data={
         "grant_type": "client_credentials",
-        "client_id": config.get("FT_CLIENT_ID"),
-        "client_secret": config.get("FT_CLIENT_SECRET"),
+        "client_id": (config.get("FT_CLIENT_ID") or "").strip(),
+        "client_secret": (config.get("FT_CLIENT_SECRET") or "").strip(),
         "scope": "api_offresdemploiv2 o2dsoffre",
     })
-    resp.raise_for_status()
+    if resp.status_code >= 400:
+        try:
+            body = resp.json()
+        except ValueError:
+            body = {}
+        raise TokenError(str(body.get("error") or resp.status_code), str(body.get("error_description") or ""))
     data = resp.json()
     _token.update(value=data["access_token"], exp=time.time() + int(data.get("expires_in", 1400)))
     return _token["value"]

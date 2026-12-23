@@ -213,3 +213,23 @@ def test_csv_import_with_distribution(client):
     assert "2 lignes importées" in r.text and "Réparti" in r.text
     rows = app_conn.execute("SELECT stage, owner_id FROM companies WHERE name LIKE 'Cabinet CSV %'").fetchall()
     assert all(r["stage"] == "a_appeler" and r["owner_id"] for r in rows)
+
+
+# ---------------------------------------------------------------- France Travail : erreurs lisibles
+def test_france_travail_token_error_is_explained():
+    import httpx
+    from app.connectors import france_travail, config
+    from app.connectors import http as http_mod
+
+    def handler(req):
+        return httpx.Response(400, json={"error": "invalid_scope", "error_description": "Invalid scope"})
+    http_mod.set_client(httpx.Client(transport=httpx.MockTransport(handler)))
+    try:
+        config.set_values({"FT_CLIENT_ID": " PAR_test ", "FT_CLIENT_SECRET": "x"})
+        france_travail.reset()
+        with pytest.raises(france_travail.TokenError) as e:
+            france_travail.it_offers(["75"], "technicien", 5)
+        assert "Offres d'emploi v2" in str(e.value)
+    finally:
+        config.set_values({})
+        http_mod.set_client(None)

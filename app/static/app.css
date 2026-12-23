@@ -897,3 +897,4 @@ kbd { font: 600 11px/1 "Inter", sans-serif; padding: 3px 6px; border-radius: 5px
 .recipe p{margin:0;line-height:1.5}
 .recipe p.muted{font-size:.85rem;color:var(--doux)}
 .recipe button{align-self:flex-start;margin-top:auto}
+.test-out{overflow-wrap:anywhere;word-break:break-word}

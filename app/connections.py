@@ -193,6 +193,8 @@ def run_test(conn, service_id: str, arg: str = "") -> dict:
             return {"ok": info["pages_read"] > 0, "message": "Ça marche : " + ", ".join(bits) + "."}
         if service_id == "ollama":
             return {"ok": False, "message": "L'IA tourne sur le PC de nuit : son état s'affiche dans le bloc « PC de nuit »."}
+    except france_travail.TokenError as e:
+        return {"ok": False, "message": f"Échec : {e}." + (f" (Détail : {e.detail[:120]})" if e.detail else "")}
     except Exception as e:  # message lisible pour la page
         code = getattr(getattr(e, "response", None), "status_code", None)
         hint = {401: "clé refusée", 403: "accès refusé (API non activée ou clé restreinte)", 429: "trop de requêtes, réessaie plus tard"}.get(code, "")
